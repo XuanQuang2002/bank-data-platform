@@ -4,7 +4,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from load_berka import connect, load_all
+from load_berka import SET_TRANS_SEQUENCE_SQL, connect, load_all
 
 FIXTURES = Path(__file__).parent / "fixtures"
 SCHEMA = Path(__file__).parents[2] / "sql" / "schema.sql"
@@ -30,6 +30,8 @@ def conn() -> Iterable[psycopg.Connection]:
     connection = connect()
     yield connection
     connection.rollback()
+    connection.execute(SET_TRANS_SEQUENCE_SQL)
+    connection.commit()
     connection.close()
 
 
