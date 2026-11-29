@@ -30,8 +30,9 @@ def conn() -> Iterable[psycopg.Connection]:
     connection = connect()
     yield connection
     connection.rollback()
-    connection.execute(SET_TRANS_SEQUENCE_SQL)
-    connection.commit()
+    if connection.execute("select to_regclass('berka.trans')").fetchone()[0]:
+        connection.execute(SET_TRANS_SEQUENCE_SQL)
+        connection.commit()
     connection.close()
 
 
