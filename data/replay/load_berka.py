@@ -86,9 +86,8 @@ def read_rows(path: Path) -> Iterator[list[str | date | None]]:
     with path.open(newline="") as file:
         reader = csv.reader(file, delimiter=";")
         header = next(reader)
-        for line_number, row in enumerate(
-            reader, start=2
-        ):  # start=2 to account for header line
+        # start=2 to account for header line
+        for line_number, row in enumerate(reader, start=2):
             try:
                 yield convert_row(header, row)
             except ValueError as e:
