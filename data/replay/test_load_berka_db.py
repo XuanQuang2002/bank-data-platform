@@ -44,3 +44,17 @@ def test_schema_and_load_are_idempotent(conn: psycopg.Connection) -> None:
     for table, expected in EXPECTED_COUNTS.items():
         count = conn.execute(f"select count(*) from berka.{table}").fetchone()[0]
         assert count == expected, f"{table} has duplicates or missing rows"
+
+
+def test_new_trans_gets_next_id_and_created_at(conn: psycopg.Connection) -> None:
+    conn.execute(SCHEMA.read_text())
+    load_all(conn, FIXTURES)
+
+    trans_id, created_at = conn.execute(
+        "insert into berka.trans (account_id, date, type, amount, balance) "
+        "values (1, current_date, 'PRIJEM', 1.00, 1.00) "
+        "returning trans_id, created_at"
+    ).fetchone()
+
+    assert trans_id == 4  # fixture max is 3, so the sequence continues at 4
+    assert created_at is not None

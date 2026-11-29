@@ -27,6 +27,26 @@ TRUNCATE_SQL = """
              berka.card, berka.loan, berka.permanent_order, berka.trans
 """
 
+COPY_COLUMNS = {
+    "trans": [
+        "trans_id",
+        "account_id",
+        "date",
+        "type",
+        "operation",
+        "amount",
+        "balance",
+        "k_symbol",
+        "bank",
+        "account",
+    ],
+}
+
+SET_TRANS_SEQUENCE_SQL = """
+    select setval(pg_get_serial_sequence('berka.trans', 'trans_id'), max(trans_id))
+    from berka.trans
+"""
+
 
 def connect() -> psycopg.Connection:
     # Credentials come from .env loaded into the shell, never from code
@@ -95,8 +115,19 @@ def read_rows(path: Path) -> Iterator[list[str | date | None]]:
                 raise ValueError(f"{path.name} line {line_number}: {safe_row}") from e
 
 
+def copy_statement(table: str) -> sql.Composed:
+    """Build the COPY statement, with a column list when the table needs one."""
+    columns = COPY_COLUMNS.get(table)
+    if columns is None:
+        return sql.SQL("copy berka.{} from stdin").format(sql.Identifier(table))
+    column_list = sql.SQL(", ").join([sql.Identifier(c) for c in columns])
+    return sql.SQL("copy berka.{} ({}) from stdin").format(
+        sql.Identifier(table), column_list
+    )
+
+
 def load_table(cursor: psycopg.Cursor, path: Path, table: str) -> int:
-    statement = sql.SQL("copy berka.{} from stdin").format(sql.Identifier(table))
+    statement = copy_statement(table)
     count = 0
     with cursor.copy(statement) as copy:
         for row in read_rows(path):
@@ -111,6 +142,7 @@ def load_all(conn: psycopg.Connection, raw_dir: Path) -> dict[str, int]:
         cursor.execute(TRUNCATE_SQL)
         for file_name, table in TABLES:
             counts[table] = load_table(cursor, raw_dir / file_name, table)
+        cursor.execute(SET_TRANS_SEQUENCE_SQL)
     return counts
 
 
