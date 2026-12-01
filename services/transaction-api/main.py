@@ -8,7 +8,6 @@ app = FastAPI(title="Transaction API")
 
 
 def connect() -> psycopg.Connection:
-    # Host is localhost on the Mac but "postgres" inside Docker Compose
     return psycopg.connect(
         host=os.environ.get("POSTGRES_HOST", "localhost"),
         port=5432,
