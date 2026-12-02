@@ -20,6 +20,7 @@ EXPECTED_COUNTS = {
     "trans": 3,
 }
 
+
 @pytest.fixture
 def conn(postgres_env: None) -> Iterable[psycopg.Connection]:
     connection = connect()
