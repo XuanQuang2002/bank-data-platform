@@ -10,7 +10,7 @@ app = FastAPI(title="Transaction API")
 def connect() -> psycopg.Connection:
     return psycopg.connect(
         host=os.environ.get("POSTGRES_HOST", "localhost"),
-        port=5432,
+        port=int(os.environ.get("POSTGRES_PORT", "5432")),
         user=os.environ["POSTGRES_USER"],
         password=os.environ["POSTGRES_PASSWORD"],
         dbname=os.environ["POSTGRES_DB"],

@@ -1,11 +1,10 @@
-import os
 from collections.abc import Iterable
 from pathlib import Path
 
 import psycopg
 import pytest
 
-from replay.load_berka import SET_TRANS_SEQUENCE_SQL, connect, load_all
+from replay.load_berka import connect, load_all
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
 SCHEMA = Path(__file__).parents[2] / "sql" / "schema.sql"
@@ -21,19 +20,11 @@ EXPECTED_COUNTS = {
     "trans": 3,
 }
 
-pytestmark = pytest.mark.skipif(
-    "POSTGRES_USER" not in os.environ, reason="needs Postgres: load .env first"
-)
-
-
 @pytest.fixture
-def conn() -> Iterable[psycopg.Connection]:
+def conn(postgres_env: None) -> Iterable[psycopg.Connection]:
     connection = connect()
     yield connection
     connection.rollback()
-    if connection.execute("select to_regclass('berka.trans')").fetchone()[0]:
-        connection.execute(SET_TRANS_SEQUENCE_SQL)
-        connection.commit()
     connection.close()
 
 
