@@ -6,9 +6,9 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY services/transaction-api/main.py .
+COPY src/transaction_api/ ./transaction_api/
 
 # Don't run the app as root inside the container
 USER nobody
 
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uvicorn", "transaction_api.transaction_api_main:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -35,17 +35,17 @@ Solid lines are built; dashed lines are planned.
 
 ## Tech stack
 
-| Area              | Tools                                          | Status         |
-| ----------------- | ---------------------------------------------- | -------------- |
-| Languages         | Python 3.12, SQL, Scala                        | Python, SQL    |
-| Source database   | Postgres 16                                    | ✅ In use      |
-| CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | Planned        |
-| Processing        | Spark batch and Structured Streaming           | Planned        |
-| Lakehouse         | MinIO, Delta Lake or Iceberg, Hive Metastore   | Planned        |
-| Modeling          | dbt (star schema, SCD2, incremental models)    | Planned        |
-| Orchestration     | Airflow                                        | Planned        |
-| Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use      |
-| Platform (later)  | Kubernetes (kind), Helm, Terraform             | Planned        |
+| Area              | Tools                                          | Status      |
+| ----------------- | ---------------------------------------------- | ----------- |
+| Languages         | Python 3.12, SQL, Scala                        | Python, SQL |
+| Source database   | Postgres 16                                    | ✅ In use   |
+| CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | Planned     |
+| Processing        | Spark batch and Structured Streaming           | Planned     |
+| Lakehouse         | MinIO, Delta Lake or Iceberg, Hive Metastore   | Planned     |
+| Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
+| Orchestration     | Airflow                                        | Planned     |
+| Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
+| Platform (later)  | Kubernetes (kind), Helm, Terraform             | Planned     |
 
 ## Highlights so far
 
@@ -81,8 +81,8 @@ pip install -r requirements.txt -r requirements-dev.txt
 # Download Berka into data/raw/ (see docs/data-dictionary/berka.md)
 set -a; source .env; set +a
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
-python data/replay/load_berka.py
-python data/replay/replay_trans.py --rate 100    # Ctrl+C to stop
+PYTHONPATH=src python -m replay.load_berka
+PYTHONPATH=src python -m replay.replay_trans --rate 100   # Ctrl+C to stop
 pytest
 ```
 
