@@ -7,7 +7,7 @@ from typing import Annotated
 import psycopg
 from fastapi import Depends, FastAPI, HTTPException, Query
 from psycopg.rows import class_row
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 app = FastAPI(title="Transaction API")
 
@@ -20,6 +20,28 @@ TRANSACTIONS_SQL = """
     where account_id = %s
     order by date desc, trans_id desc
     limit %s
+"""
+LOCK_ACCOUNTS_SQL = """
+    select account_id
+    from berka.account
+    where account_id = any(%s)
+    order by account_id
+    for update
+"""
+
+LATEST_BALANCE_SQL = """
+    select balance
+    from berka.trans
+    where account_id = %s
+    order by date desc, trans_id desc
+    limit 1
+"""
+
+INSERT_TRANS_SQL = """
+    insert into berka.trans (account_id, date, type, operation, amount, balance, account)
+    values (%s, current_date, %s, %s, %s, %s, %s)
+    returning trans_id, account_id, date, type, operation, amount, balance,
+              k_symbol, bank, account, created_at
 """
 
 
@@ -35,6 +57,17 @@ class Transaction(BaseModel):
     bank: str | None
     account: str | None
     created_at: datetime.datetime
+
+
+class TransferRequest(BaseModel):
+    from_account_id: int
+    to_account_id: int
+    amount: Annotated[Decimal, Field(gt=0, decimal_places=2)]
+
+
+class TransferResponse(BaseModel):
+    debit: Transaction
+    credit: Transaction
 
 
 def connect() -> psycopg.Connection:
@@ -58,6 +91,17 @@ def get_conn() -> Iterator[psycopg.Connection]:
         yield conn
 
 
+def latest_balance(conn: psycopg.Connection, account_id: int) -> Decimal:
+    """Balance after the account's newest transaction (see docs/adr/0001)."""
+    row = conn.execute(LATEST_BALANCE_SQL, (account_id,)).fetchone()
+    return row[0] if row else Decimal(0)
+
+
+def insert_trans(conn: psycopg.Connection, values: tuple) -> Transaction:
+    with conn.cursor(row_factory=class_row(Transaction)) as cursor:
+        return cursor.execute(INSERT_TRANS_SQL, values).fetchone()
+
+
 @app.get("/health")
 def health(conn: Annotated[psycopg.Connection, Depends(get_conn)]) -> dict[str, str]:
     conn.execute("select 1")
@@ -75,3 +119,51 @@ def list_transactions(
         raise HTTPException(status_code=404, detail="account not found")
     with conn.cursor(row_factory=class_row(Transaction)) as cursor:
         return cursor.execute(TRANSACTIONS_SQL, (account_id, limit)).fetchall()
+
+
+@app.post("/transfers", status_code=201)
+def create_transfer(
+    transfer: TransferRequest,
+    conn: Annotated[psycopg.Connection, Depends(get_conn)],
+) -> TransferResponse:
+    """Move money: one debit row and one credit row, both or neither."""
+    sender, receiver, amount = (
+        transfer.from_account_id,
+        transfer.to_account_id,
+        transfer.amount,
+    )
+    if sender == receiver:
+        raise HTTPException(
+            status_code=422, detail="cannot transfer to the same account"
+        )
+    with conn.transaction():
+        locked = conn.execute(LOCK_ACCOUNTS_SQL, ([sender, receiver],)).fetchall()
+        if len(locked) != 2:
+            raise HTTPException(status_code=404, detail="account not found")
+        sender_balance = latest_balance(conn, sender)
+        if sender_balance < amount:
+            raise HTTPException(status_code=409, detail="insufficient funds")
+        receiver_balance = latest_balance(conn, receiver)
+        debit = insert_trans(
+            conn,
+            (
+                sender,
+                "VYDAJ",
+                "PREVOD NA UCET",
+                amount,
+                sender_balance - amount,
+                str(receiver),
+            ),
+        )
+        credit = insert_trans(
+            conn,
+            (
+                receiver,
+                "PRIJEM",
+                "PREVOD Z UCTU",
+                amount,
+                receiver_balance + amount,
+                str(sender),
+            ),
+        )
+    return TransferResponse(debit=debit, credit=credit)
