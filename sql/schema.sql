@@ -81,3 +81,7 @@ create table if not exists berka.trans (
     account    text,
     created_at timestamptz not null default now()
 );
+
+
+create index if not exists trans_account_date_idx
+    on berka.trans (account_id, date desc, trans_id desc);
