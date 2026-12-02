@@ -1,8 +1,9 @@
 import os
+from collections.abc import Iterator
+from typing import Annotated
 
 import psycopg
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse
+from fastapi import Depends, FastAPI, HTTPException
 
 app = FastAPI(title="Transaction API")
 
@@ -18,11 +19,17 @@ def connect() -> psycopg.Connection:
     )
 
 
-@app.get("/health")
-def health() -> JSONResponse:
+def get_conn() -> Iterator[psycopg.Connection]:
+    """Give each request its own connection, closed when the request ends."""
     try:
-        with connect() as conn:
-            conn.execute("select 1")
+        conn = connect()
     except psycopg.OperationalError:
-        return JSONResponse(status_code=503, content={"status": "database unavailable"})
-    return JSONResponse(content={"status": "ok"})
+        raise HTTPException(status_code=503, detail="database unavailable")
+    with conn:
+        yield conn
+
+
+@app.get("/health")
+def health(conn: Annotated[psycopg.Connection, Depends(get_conn)]) -> dict[str, str]:
+    conn.execute("select 1")
+    return {"status": "ok"}

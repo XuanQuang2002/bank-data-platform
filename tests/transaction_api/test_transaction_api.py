@@ -23,4 +23,4 @@ def test_health_is_503_when_database_is_down(monkeypatch: pytest.MonkeyPatch) ->
     response = client.get("/health")
 
     assert response.status_code == 503
-    assert response.json() == {"status": "database unavailable"}
+    assert response.json() == {"detail": "database unavailable"}
