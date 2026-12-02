@@ -7,7 +7,7 @@ import transaction_api.transaction_api_main as main
 client = TestClient(main.app)
 
 
-def test_health_is_ok_when_database_is_up() -> None:
+def test_health_is_ok_when_database_is_up(postgres_env: None) -> None:
     response = client.get("/health")
 
     assert response.status_code == 200

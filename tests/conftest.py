@@ -12,10 +12,10 @@ SCHEMA = Path(__file__).parents[1] / "sql" / "schema.sql"
 @pytest.fixture(scope="session")
 def postgres_env() -> Iterator[None]:
     """Start one throwaway Postgres for the test run and point POSTGRES_* at it."""
-    postgres = PostgresContainer(
-        "postgres:16", username="test", password="test", dbname="test", driver=None
-    )
     try:
+        postgres = PostgresContainer(
+            "postgres:16", username="test", password="test", dbname="test", driver=None
+        )
         postgres.start()
     except DockerException:
         pytest.skip("Docker is not running")
