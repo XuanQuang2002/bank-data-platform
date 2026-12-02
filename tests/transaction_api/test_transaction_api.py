@@ -1,5 +1,3 @@
-import os
-
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
@@ -9,9 +7,6 @@ import transaction_api.transaction_api_main as main
 client = TestClient(main.app)
 
 
-@pytest.mark.skipif(
-    "POSTGRES_USER" not in os.environ, reason="needs Postgres: load .env first"
-)
 def test_health_is_ok_when_database_is_up() -> None:
     response = client.get("/health")
 
