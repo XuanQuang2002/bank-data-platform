@@ -73,9 +73,11 @@ def trans_count() -> int:
         return conn.execute("select count(*) from berka.trans").fetchone()[0]
 
 
-def transfer(from_id: int, to_id: int, amount: str) -> httpx2.Response:
+def transfer(
+    from_id: int, to_id: int, amount: str, key: str | None = None
+) -> httpx2.Response:
     body = {"from_account_id": from_id, "to_account_id": to_id, "amount": amount}
-    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    headers = {"Idempotency-Key": key or str(uuid.uuid4())}
     return client.post("/transfers", json=body, headers=headers)
 
 
@@ -106,6 +108,12 @@ def test_insufficient_funds_is_409_and_writes_nothing(berka_data: None) -> None:
     assert response.status_code == 409
     assert response.json() == {"detail": "insufficient funds"}
     assert trans_count() == 3
+
+
+def key_is_saved(key: str) -> bool:
+    with connect() as conn:
+        sql = "select 1 from berka.idempotency_keys where key = %s"
+        return conn.execute(sql, (key,)).fetchone() is not None
 
 
 def test_unknown_account_in_transfer_is_404(berka_data: None) -> None:
@@ -143,3 +151,43 @@ def test_failure_after_debit_rolls_back_both_rows(
     with pytest.raises(RuntimeError):
         transfer(1, 2, "100.00")
     assert trans_count() == 3
+
+
+def test_retry_with_same_key_posts_only_once(berka_data: None) -> None:
+    key = str(uuid.uuid4())
+
+    first = transfer(1, 2, "100.00", key)
+    retry = transfer(1, 2, "100.00", key)
+
+    assert first.status_code == retry.status_code == 201
+    assert retry.json() == first.json()
+    assert trans_count() == 5  # 3 fixture rows + one debit + one credit
+
+
+def test_same_key_with_different_body_is_422(berka_data: None) -> None:
+    key = str(uuid.uuid4())
+    transfer(1, 2, "100.00", key)
+
+    response = transfer(1, 2, "200.00", key)
+
+    assert response.status_code == 422
+    assert response.json() == {
+        "detail": "idempotency key reused with a different request"
+    }
+    assert trans_count() == 5
+
+
+def test_missing_idempotency_key_is_422(berka_data: None) -> None:
+    body = {"from_account_id": 1, "to_account_id": 2, "amount": "100.00"}
+
+    response = client.post("/transfers", json=body)
+
+    assert response.status_code == 422
+    assert trans_count() == 3
+
+
+def test_failed_transfer_does_not_save_the_key(berka_data: None) -> None:
+    key = str(uuid.uuid4())
+
+    assert transfer(2, 1, "10.00", key).status_code == 409
+    assert not key_is_saved(key)
