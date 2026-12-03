@@ -1,12 +1,14 @@
 import datetime
+import hashlib
 import os
 from collections.abc import Iterator
 from decimal import Decimal
 from typing import Annotated
 
 import psycopg
-from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, Header, HTTPException, Query
 from psycopg.rows import class_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
 
 app = FastAPI(title="Transaction API")
@@ -42,6 +44,24 @@ INSERT_TRANS_SQL = """
     values (%s, current_date, %s, %s, %s, %s, %s)
     returning trans_id, account_id, date, type, operation, amount, balance,
               k_symbol, bank, account, created_at
+"""
+
+CLAIM_KEY_SQL = """
+    insert into berka.idempotency_keys (key, request_hash, response)
+    values (%s, %s, '{}')
+    on conflict (key) do nothing
+"""
+
+SAVED_KEY_SQL = """
+    select request_hash, response
+    from berka.idempotency_keys
+    where key = %s
+"""
+
+SAVE_RESPONSE_SQL = """
+    update berka.idempotency_keys
+    set response = %s
+    where key = %s
 """
 
 
@@ -102,6 +122,61 @@ def insert_trans(conn: psycopg.Connection, values: tuple) -> Transaction:
         return cursor.execute(INSERT_TRANS_SQL, values).fetchone()
 
 
+def claim_key(
+    conn: psycopg.Connection, key: str, request_hash: str
+) -> TransferResponse | None:
+    """Claim a new key and return None, or return the response saved for a used key."""
+    if conn.execute(CLAIM_KEY_SQL, (key, request_hash)).rowcount == 1:
+        return None
+    saved_hash, saved_response = conn.execute(SAVED_KEY_SQL, (key,)).fetchone()
+    if saved_hash != request_hash:
+        raise HTTPException(
+            status_code=422, detail="idempotency key reused with a different request"
+        )
+    return TransferResponse.model_validate(saved_response)
+
+
+def post_transfer(
+    conn: psycopg.Connection, transfer: TransferRequest
+) -> TransferResponse:
+    """Lock both accounts, check the balance, write the debit and credit rows."""
+    sender, receiver, amount = (
+        transfer.from_account_id,
+        transfer.to_account_id,
+        transfer.amount,
+    )
+    locked = conn.execute(LOCK_ACCOUNTS_SQL, ([sender, receiver],)).fetchall()
+    if len(locked) != 2:
+        raise HTTPException(status_code=404, detail="account not found")
+    sender_balance = latest_balance(conn, sender)
+    if sender_balance < amount:
+        raise HTTPException(status_code=409, detail="insufficient funds")
+    receiver_balance = latest_balance(conn, receiver)
+    debit = insert_trans(
+        conn,
+        (
+            sender,
+            "VYDAJ",
+            "PREVOD NA UCET",
+            amount,
+            sender_balance - amount,
+            str(receiver),
+        ),
+    )
+    credit = insert_trans(
+        conn,
+        (
+            receiver,
+            "PRIJEM",
+            "PREVOD Z UCTU",
+            amount,
+            receiver_balance + amount,
+            str(sender),
+        ),
+    )
+    return TransferResponse(debit=debit, credit=credit)
+
+
 @app.get("/health")
 def health(conn: Annotated[psycopg.Connection, Depends(get_conn)]) -> dict[str, str]:
     conn.execute("select 1")
@@ -124,46 +199,22 @@ def list_transactions(
 @app.post("/transfers", status_code=201)
 def create_transfer(
     transfer: TransferRequest,
+    idempotency_key: Annotated[str, Header(min_length=1)],
     conn: Annotated[psycopg.Connection, Depends(get_conn)],
 ) -> TransferResponse:
-    """Move money: one debit row and one credit row, both or neither."""
-    sender, receiver, amount = (
-        transfer.from_account_id,
-        transfer.to_account_id,
-        transfer.amount,
-    )
-    if sender == receiver:
+    """Move money once per Idempotency-Key; a retry gets the saved response back."""
+    if transfer.from_account_id == transfer.to_account_id:
         raise HTTPException(
             status_code=422, detail="cannot transfer to the same account"
         )
+    request_hash = hashlib.sha256(transfer.model_dump_json().encode()).hexdigest()
     with conn.transaction():
-        locked = conn.execute(LOCK_ACCOUNTS_SQL, ([sender, receiver],)).fetchall()
-        if len(locked) != 2:
-            raise HTTPException(status_code=404, detail="account not found")
-        sender_balance = latest_balance(conn, sender)
-        if sender_balance < amount:
-            raise HTTPException(status_code=409, detail="insufficient funds")
-        receiver_balance = latest_balance(conn, receiver)
-        debit = insert_trans(
-            conn,
-            (
-                sender,
-                "VYDAJ",
-                "PREVOD NA UCET",
-                amount,
-                sender_balance - amount,
-                str(receiver),
-            ),
+        saved = claim_key(conn, idempotency_key, request_hash)
+        if saved is not None:
+            return saved
+        response = post_transfer(conn, transfer)
+        conn.execute(
+            SAVE_RESPONSE_SQL,
+            (Jsonb(response.model_dump(mode="json")), idempotency_key),
         )
-        credit = insert_trans(
-            conn,
-            (
-                receiver,
-                "PRIJEM",
-                "PREVOD Z UCTU",
-                amount,
-                receiver_balance + amount,
-                str(sender),
-            ),
-        )
-    return TransferResponse(debit=debit, credit=credit)
+    return response

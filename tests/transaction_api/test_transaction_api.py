@@ -1,3 +1,4 @@
+import uuid
 from pathlib import Path
 
 import httpx2
@@ -74,7 +75,8 @@ def trans_count() -> int:
 
 def transfer(from_id: int, to_id: int, amount: str) -> httpx2.Response:
     body = {"from_account_id": from_id, "to_account_id": to_id, "amount": amount}
-    return client.post("/transfers", json=body)
+    headers = {"Idempotency-Key": str(uuid.uuid4())}
+    return client.post("/transfers", json=body, headers=headers)
 
 
 def test_transfer_writes_debit_and_credit(berka_data: None) -> None:
