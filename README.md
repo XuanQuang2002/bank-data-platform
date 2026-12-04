@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 1 of 9 complete (core banking data and a live transaction feed). Updated weekly.
+**Status:** Phase 2 of 9 complete (core banking data, a live transaction feed and a transaction API). Updated weekly.
 
 ## The story
 
@@ -22,7 +22,7 @@ a production team expects: idempotent jobs, automated tests, CI and documented d
 ```mermaid
 flowchart LR
     replay[Replayer] --> pg[(Postgres)]
-    api[Transaction API] -.-> pg
+    api[Transaction API] --> pg
     pg -.->|Debezium CDC| kafka[Kafka]
     kafka -.-> spark[Spark Streaming]
     spark -.-> lake[(MinIO lakehouse<br/>bronze / silver / gold)]
@@ -39,6 +39,8 @@ Solid lines are built; dashed lines are planned.
 | ----------------- | ---------------------------------------------- | ----------- |
 | Languages         | Python 3.12, SQL, Scala                        | Python, SQL |
 | Source database   | Postgres 16                                    | ✅ In use   |
+| Transaction API   | FastAPI, Pydantic                              | ✅ In use   |
+| Testing           | pytest, Testcontainers                         | ✅ In use   |
 | CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | Planned     |
 | Processing        | Spark batch and Structured Streaming           | Planned     |
 | Lakehouse         | MinIO, Delta Lake or Iceberg, Hive Metastore   | Planned     |
@@ -55,9 +57,19 @@ Solid lines are built; dashed lines are planned.
   rate: a steady 100 tx/s by default, up to ~2,970 tx/s with one commit per row.
   Schedule-based pacing prevents clock drift.
 - **PII protection:** client birth numbers are masked in every error message.
-- **CI on every push:** ruff lint, unit tests and Postgres integration tests in GitHub Actions.
+- **Safe money transfers:** `POST /transfers` writes the debit and credit in one database
+  transaction, with row locks taken in a fixed order so concurrent transfers cannot overspend
+  or deadlock.
+- **Retries never double-charge:** a required `Idempotency-Key` header makes a retried
+  request return the original response without posting again, and a test proves it.
+- **No dual writes:** every transfer writes its events to an outbox table in the same
+  transaction, ready for Debezium to publish to Kafka.
+- **Indexed reads:** an account's latest transactions come back in 0.015 ms instead of 25 ms
+  on 2.1M rows, thanks to an index that matches both the filter and the sort.
+- **CI on every push:** ruff lint and format, unit tests and integration tests against a
+  throwaway Postgres (Testcontainers) in GitHub Actions.
 
-Details: [docs/benchmarks.md](docs/benchmarks.md)
+Details: [docs/benchmarks.md](docs/benchmarks.md) · design decisions in [docs/adr/](docs/adr/)
 
 ## How the work is run
 
@@ -90,7 +102,7 @@ pytest
 
 - [x] Phase 0: Foundation (repo, Docker Compose, CI)
 - [x] Phase 1: Core banking data and transaction replayer
-- [ ] Phase 2: Transaction API (idempotency keys, outbox pattern)
+- [x] Phase 2: Transaction API (idempotency keys, outbox pattern)
 - [ ] Phase 3: CDC with Debezium and Kafka
 - [ ] Phase 4: Spark Structured Streaming with watermarks
 - [ ] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
