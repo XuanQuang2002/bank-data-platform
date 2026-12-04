@@ -64,6 +64,11 @@ SAVE_RESPONSE_SQL = """
     where key = %s
 """
 
+INSERT_OUTBOX_SQL = """
+    insert into berka.outbox (aggregatetype, aggregateid, type, payload)
+    values ('account', %s, 'TransactionPosted', %s)
+"""
+
 
 class Transaction(BaseModel):
     trans_id: int
@@ -122,6 +127,12 @@ def insert_trans(conn: psycopg.Connection, values: tuple) -> Transaction:
         return cursor.execute(INSERT_TRANS_SQL, values).fetchone()
 
 
+def insert_outbox(conn: psycopg.Connection, trans: Transaction) -> None:
+    """Record the event in the same transaction as the row (see docs/adr/0003)."""
+    payload = Jsonb(trans.model_dump(mode="json"))
+    conn.execute(INSERT_OUTBOX_SQL, (str(trans.account_id), payload))
+
+
 def claim_key(
     conn: psycopg.Connection, key: str, request_hash: str
 ) -> TransferResponse | None:
@@ -174,6 +185,8 @@ def post_transfer(
             str(sender),
         ),
     )
+    insert_outbox(conn, debit)
+    insert_outbox(conn, credit)
     return TransferResponse(debit=debit, credit=credit)
 
 
