@@ -1,10 +1,8 @@
-from collections.abc import Iterable
 from pathlib import Path
 
 import psycopg
-import pytest
 
-from replay.load_berka import connect, load_all
+from replay.load_berka import load_all
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
 SCHEMA = Path(__file__).parents[2] / "sql" / "schema.sql"
@@ -19,14 +17,6 @@ EXPECTED_COUNTS = {
     "permanent_order": 2,
     "trans": 3,
 }
-
-
-@pytest.fixture
-def conn(postgres_env: None) -> Iterable[psycopg.Connection]:
-    connection = connect()
-    yield connection
-    connection.rollback()
-    connection.close()
 
 
 def test_schema_and_load_are_idempotent(conn: psycopg.Connection) -> None:

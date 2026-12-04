@@ -6,7 +6,17 @@ import pytest
 from docker.errors import DockerException
 from testcontainers.community.postgres import PostgresContainer
 
+from replay.load_berka import connect
+
 SCHEMA = Path(__file__).parents[1] / "sql" / "schema.sql"
+
+
+@pytest.fixture
+def conn(postgres_env: None) -> Iterator[psycopg.Connection]:
+    connection = connect()
+    yield connection
+    connection.rollback()
+    connection.close()
 
 
 @pytest.fixture(scope="session")

@@ -7,10 +7,30 @@ import psycopg
 
 from replay.load_berka import RAW_DIR, connect, read_rows
 
+# One statement inserts the row and its outbox event, so both commit or neither does,
+# even in autocommit mode. The event must match the API's contract (docs/adr/0005).
 INSERT_SQL = """
-    insert into berka.trans
-        (account_id, date, type, operation, amount, balance, k_symbol, bank, account)
-    values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+    with new_trans as (
+        insert into berka.trans
+            (account_id, date, type, operation, amount, balance, k_symbol, bank, account)
+        values (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+        returning trans_id, account_id, date, type, amount, balance, created_at
+    )
+    insert into berka.outbox (aggregatetype, aggregateid, type, payload)
+    select
+        'account',
+        account_id::text,
+        'TransactionPosted',
+        jsonb_build_object(
+            'trans_id', trans_id,
+            'account_id', account_id,
+            'date', date,
+            'type', type,
+            'amount', amount::text,
+            'balance', balance::text,
+            'created_at', created_at
+        )
+    from new_trans
 """
 
 PROGRESS_EVERY = 1000
