@@ -9,6 +9,7 @@ from testcontainers.community.postgres import PostgresContainer
 from replay.load_berka import connect
 
 SCHEMA_BERKA = Path(__file__).parents[1] / "sql" / "schema_berka.sql"
+SCHEMA_CONSUMER = Path(__file__).parents[1] / "sql" / "schema_consumer.sql"
 
 
 @pytest.fixture
@@ -38,6 +39,8 @@ def postgres_env() -> Iterator[None]:
             env.setenv("POSTGRES_DB", "test")
             with psycopg.connect(postgres.get_connection_url()) as conn:
                 conn.execute(SCHEMA_BERKA.read_text())
+            with psycopg.connect(postgres.get_connection_url()) as conn:
+                conn.execute(SCHEMA_CONSUMER.read_text())
             yield
     finally:
         postgres.stop()
