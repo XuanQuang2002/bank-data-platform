@@ -94,7 +94,8 @@ pip install -r requirements.txt -r requirements-dev.txt
 set -a; source .env; set +a
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
 PYTHONPATH=src python -m replay.load_berka
-PYTHONPATH=src python -m replay.replay_trans --rate 100   # Ctrl+C to stop
+PYTHONPATH=src python -m replay.replay_trans --rate 100
+curl localhost:8000/health
 pytest
 ```
 
