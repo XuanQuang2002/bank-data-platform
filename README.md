@@ -33,6 +33,78 @@ flowchart LR
 
 Solid lines are built; dashed lines are planned.
 
+## Pipeline in detail (Phase 3)
+
+```mermaid
+flowchart LR
+    subgraph writers["Writers"]
+        api["Transaction API<br/>POST /transfers"]
+        replay["Replayer<br/>~100 tx/s"]
+    end
+
+    subgraph pg["Postgres: one transaction per write"]
+        trans[("berka.trans")]
+        outbox[("berka.outbox<br/>key = account_id")]
+        idem[("berka.idempotency_keys")]
+        wal[["WAL<br/>logical replication"]]
+    end
+
+    subgraph connect["Kafka Connect"]
+        dbz["Debezium Postgres connector"]
+        router["Outbox Event Router"]
+        avro["Avro converter"]
+    end
+
+    sr[("Schema Registry")]
+
+    subgraph kafka["Kafka (KRaft)"]
+        topic["account events topic<br/>partitioned by account_id"]
+        dlq["dead-letter topic (.dlq)"]
+    end
+
+    subgraph consumer["Account consumer"]
+        poll["poll message"]
+        check{"valid?"}
+        dbtx["one DB transaction:<br/>record event id + update totals"]
+        commit["commit Kafka offset"]
+    end
+
+    totals[("per-account totals<br/>+ processed event ids")]
+
+    api --> trans
+    api --> outbox
+    api --> idem
+    replay --> trans
+    replay -.-> outbox
+    outbox -.-> wal
+    wal -.-> dbz
+    dbz -.-> router
+    router -.-> avro
+    avro -.->|register schema| sr
+    avro -.-> topic
+    topic -.-> poll
+    poll -.-> check
+    check -.->|yes| dbtx
+    check -.->|no| dlq
+    dbtx -.-> totals
+    dbtx -.-> commit
+    dlq -.-> commit
+```
+
+Solid lines are built; dashed lines are Sprint 3.
+
+1. **Write:** the API (and, from #22, the replayer) writes the `trans` rows and their outbox
+   events in one Postgres transaction, so an event exists exactly when its transaction committed.
+2. **Capture:** Debezium reads committed outbox rows from the write-ahead log. Nothing polls the table.
+3. **Route and encode:** the Outbox Event Router turns each row into a Kafka message keyed by
+   `account_id`, so each account's events stay in order on one partition; the value is Avro,
+   with its schema stored in Schema Registry.
+4. **Consume once in effect:** Kafka delivers at least once. The consumer records each event id
+   with a primary key in the same transaction as the totals update, so a redelivered message
+   changes nothing, and it commits the Kafka offset only after the database commit.
+5. **Isolate bad data:** a message that cannot be processed goes to the dead-letter topic,
+   and the consumer moves on.
+
 ## Tech stack
 
 | Area              | Tools                                          | Status      |
