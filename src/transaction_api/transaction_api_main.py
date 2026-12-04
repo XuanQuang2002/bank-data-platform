@@ -69,6 +69,16 @@ INSERT_OUTBOX_SQL = """
     values ('account', %s, 'TransactionPosted', %s)
 """
 
+EVENT_FIELDS = {
+    "trans_id",
+    "account_id",
+    "date",
+    "type",
+    "amount",
+    "balance",
+    "created_at",
+}
+
 
 class Transaction(BaseModel):
     trans_id: int
@@ -129,8 +139,8 @@ def insert_trans(conn: psycopg.Connection, values: tuple) -> Transaction:
 
 def insert_outbox(conn: psycopg.Connection, trans: Transaction) -> None:
     """Record the event in the same transaction as the row (see docs/adr/0003)."""
-    payload = Jsonb(trans.model_dump(mode="json"))
-    conn.execute(INSERT_OUTBOX_SQL, (str(trans.account_id), payload))
+    event = trans.model_dump(mode="json", include=EVENT_FIELDS)
+    conn.execute(INSERT_OUTBOX_SQL, (str(trans.account_id), Jsonb(event)))
 
 
 def claim_key(

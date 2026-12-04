@@ -218,3 +218,21 @@ def test_transfer_writes_one_event_per_row_keyed_by_account(berka_data: None) ->
 def test_failed_transfer_writes_no_event(berka_data: None) -> None:
     assert transfer(2, 1, "10.00").status_code == 409
     assert outbox_events() == []
+
+
+def test_outbox_event_has_exactly_the_contract_fields(berka_data: None) -> None:
+    response = transfer(1, 2, "100.00")
+
+    with connect() as conn:
+        sql = "select payload from berka.outbox where aggregateid = '1'"
+        payload = conn.execute(sql).fetchone()[0]
+    debit = response.json()["debit"]
+    assert payload == {
+        "trans_id": debit["trans_id"],
+        "account_id": 1,
+        "date": debit["date"],
+        "type": "VYDAJ",
+        "amount": "100.00",
+        "balance": "603.70",
+        "created_at": debit["created_at"],
+    }

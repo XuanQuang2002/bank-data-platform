@@ -1,6 +1,6 @@
 # 0003: Outbox instead of dual writes
 
-Status: Accepted (Issue #18)
+Status: Accepted (Issue #18). Payload shape superseded by 0005.
 
 ## Context
 
