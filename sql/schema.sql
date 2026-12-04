@@ -91,3 +91,12 @@ create table if not exists berka.idempotency_keys (
     response     jsonb not null,
     created_at   timestamptz not null default now()
 );
+
+create table if not exists berka.outbox (
+    id            uuid primary key default gen_random_uuid(),
+    aggregatetype text not null,
+    aggregateid   text not null,
+    type          text not null,
+    payload       jsonb not null,
+    created_at    timestamptz not null default now()
+);
