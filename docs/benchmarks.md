@@ -14,9 +14,13 @@ Measured on a MacBook Pro (Apple M3 Pro, 18 GB RAM), Postgres 16 in Docker Deskt
 | -------- | -------- | ----------------- | -------------------------------------- |
 | 100      | 60 s     | 100.0             | Default; target met                    |
 | 100000   | 20 s     | 2972.7            | Ceiling: one INSERT and commit per row |
+| 100000   | 20 s     | 2506.3            | With outbox event (#22): two rows per commit, Debezium reading the WAL |
 
 COPY streams many rows in one statement and commits once, so it is far faster than
 the replayer, which commits every row on purpose to look like real payments.
+
+Since #22 each row also writes its outbox event in the same statement (a data-modifying CTE),
+so the ceiling includes that second insert and the extra WAL Debezium reads.
 
 ## Account transactions query (Issue #15)
 
