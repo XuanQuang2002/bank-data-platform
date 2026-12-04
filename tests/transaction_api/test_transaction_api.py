@@ -19,6 +19,7 @@ def berka_data(postgres_env: None) -> None:
     """Load the fixture files and commit, so the API's own connection can see them."""
     with connect() as conn:
         load_all(conn, FIXTURES)
+        conn.execute("truncate berka.outbox")
 
 
 def test_health_is_ok_when_database_is_up(postgres_env: None) -> None:
@@ -71,6 +72,17 @@ def test_unknown_account_is_404(berka_data: None) -> None:
 def trans_count() -> int:
     with connect() as conn:
         return conn.execute("select count(*) from berka.trans").fetchone()[0]
+
+
+def outbox_events() -> list[tuple[str, int]]:
+    """(Kafka key, trans_id) of every outbox event, in trans_id order."""
+    sql = """
+        select aggregateid, (payload->>'trans_id')::int as trans_id
+        from berka.outbox
+        order by trans_id
+    """
+    with connect() as conn:
+        return conn.execute(sql).fetchall()
 
 
 def transfer(
@@ -151,6 +163,7 @@ def test_failure_after_debit_rolls_back_both_rows(
     with pytest.raises(RuntimeError):
         transfer(1, 2, "100.00")
     assert trans_count() == 3
+    assert outbox_events() == []
 
 
 def test_retry_with_same_key_posts_only_once(berka_data: None) -> None:
@@ -161,7 +174,8 @@ def test_retry_with_same_key_posts_only_once(berka_data: None) -> None:
 
     assert first.status_code == retry.status_code == 201
     assert retry.json() == first.json()
-    assert trans_count() == 5  # 3 fixture rows + one debit + one credit
+    assert trans_count() == 5
+    assert len(outbox_events()) == 2
 
 
 def test_same_key_with_different_body_is_422(berka_data: None) -> None:
@@ -191,3 +205,16 @@ def test_failed_transfer_does_not_save_the_key(berka_data: None) -> None:
 
     assert transfer(2, 1, "10.00", key).status_code == 409
     assert not key_is_saved(key)
+
+
+def test_transfer_writes_one_event_per_row_keyed_by_account(berka_data: None) -> None:
+    response = transfer(1, 2, "100.00")
+
+    debit_id = response.json()["debit"]["trans_id"]
+    credit_id = response.json()["credit"]["trans_id"]
+    assert outbox_events() == [("1", debit_id), ("2", credit_id)]
+
+
+def test_failed_transfer_writes_no_event(berka_data: None) -> None:
+    assert transfer(2, 1, "10.00").status_code == 409
+    assert outbox_events() == []
