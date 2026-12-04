@@ -5,7 +5,7 @@ import psycopg
 from replay.load_berka import load_all
 
 FIXTURES = Path(__file__).parents[2] / "fixtures"
-SCHEMA = Path(__file__).parents[2] / "sql" / "schema.sql"
+SCHEMA_BERKA = Path(__file__).parents[2] / "sql" / "schema_berka.sql"
 
 EXPECTED_COUNTS = {
     "district": 1,
@@ -20,8 +20,8 @@ EXPECTED_COUNTS = {
 
 
 def test_schema_and_load_are_idempotent(conn: psycopg.Connection) -> None:
-    conn.execute(SCHEMA.read_text())
-    conn.execute(SCHEMA.read_text())  # schema re-run must not fail
+    conn.execute(SCHEMA_BERKA.read_text())
+    conn.execute(SCHEMA_BERKA.read_text())  # schema re-run must not fail
 
     first = load_all(conn, FIXTURES)
     second = load_all(conn, FIXTURES)
@@ -33,7 +33,7 @@ def test_schema_and_load_are_idempotent(conn: psycopg.Connection) -> None:
 
 
 def test_new_trans_gets_next_id_and_created_at(conn: psycopg.Connection) -> None:
-    conn.execute(SCHEMA.read_text())
+    conn.execute(SCHEMA_BERKA.read_text())
     load_all(conn, FIXTURES)
 
     trans_id, created_at = conn.execute(

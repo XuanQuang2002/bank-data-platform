@@ -164,7 +164,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 
 # Download Berka into data/raw/ (see docs/data-dictionary/berka.md)
 set -a; source .env; set +a
-docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema.sql
+docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_berka.sql
 PYTHONPATH=src python -m replay.load_berka
 PYTHONPATH=src python -m replay.replay_trans --rate 100
 curl localhost:8000/health
