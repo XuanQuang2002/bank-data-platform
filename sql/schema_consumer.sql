@@ -1,4 +1,3 @@
-
 -- Owned by account_consumer. Kept out of berka so Debezium never publishes these writes.
 create schema if not exists consumer;
 
