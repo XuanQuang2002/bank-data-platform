@@ -35,7 +35,7 @@ services:
     ports:
       - "9092:9092"
     environment:
-      CLUSTER_ID: <your-cluster-id>
+      CLUSTER_ID: mWJGxH1GTCisie8q6NUTcA
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
@@ -69,7 +69,7 @@ services:
       kafka:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "curl -fs http://localhost:8081/subjects > /dev/null"]
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8081/subjects')"]
       interval: 10s
       timeout: 5s
       retries: 10
