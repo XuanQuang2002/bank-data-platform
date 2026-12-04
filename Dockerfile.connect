@@ -1,0 +1,11 @@
+# Stage 1: download and unpack the Debezium Postgres connector (checksum-verified)
+FROM alpine:3.24.4 AS download
+ARG DEBEZIUM_VERSION=3.7.1.Final
+ADD --checksum=sha256:0b2ec2bb5b84dacf4501773aca754bba05c299ca2ae278985f1af260460af955 \
+    https://repo1.maven.org/maven2/io/debezium/debezium-connector-postgres/${DEBEZIUM_VERSION}/debezium-connector-postgres-${DEBEZIUM_VERSION}-plugin.tar.gz \
+    /tmp/debezium.tar.gz
+RUN mkdir /plugins && tar -xzf /tmp/debezium.tar.gz -C /plugins
+
+# Stage 2: Confluent's Connect image (Avro converter included) plus the connector
+FROM confluentinc/cp-kafka-connect:8.4.1
+COPY --from=download /plugins /usr/share/confluent-hub-components
