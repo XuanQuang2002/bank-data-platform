@@ -19,6 +19,8 @@ TOPIC = "outbox.event.account"
 DLQ_TOPIC = f"{TOPIC}.dlq"
 GROUP_ID = "account-consumer"
 
+# Errors caused by the message itself. Anything else (database down, Kafka, Schema
+# Registry) crashes the consumer so the message is retried after a restart (ADR 0007).
 POISON_ERRORS = (SerializationError, KeyError, ValueError, TypeError, InvalidOperation)
 
 CLAIM_EVENT_SQL = """
