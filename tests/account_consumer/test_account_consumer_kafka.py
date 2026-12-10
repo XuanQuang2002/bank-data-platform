@@ -12,7 +12,12 @@ from confluent_kafka.serialization import MessageField, SerializationContext
 from docker.errors import DockerException
 from testcontainers.community.kafka import KafkaContainer
 
-from account_consumer.account_consumer_main import TOPIC, consume_one, make_consumer
+from account_consumer.account_consumer_main import (
+    TOPIC,
+    consume_one,
+    make_consumer,
+    make_producer,
+)
 
 EVENT_SCHEMA = """
 {"type": "record", "name": "payload", "fields": [
@@ -44,11 +49,13 @@ def produce_twice(bootstrap: str, value: bytes, event_id: str) -> None:
     producer.flush()
 
 
-def consume(consumer, conn: psycopg.Connection, deserialize, expected: int) -> int:
+def consume(
+    consumer, producer, conn: psycopg.Connection, deserialize, expected: int
+) -> int:
     handled = 0
     deadline = time.monotonic() + 30
     while handled < expected and time.monotonic() < deadline:
-        if consume_one(consumer, conn, deserialize):
+        if consume_one(consumer, producer, conn, deserialize):
             handled += 1
     return handled
 
@@ -66,7 +73,9 @@ def test_message_delivered_twice_changes_totals_once(
     monkeypatch.setenv("KAFKA_BOOTSTRAP_SERVERS", kafka_bootstrap)
     consumer = make_consumer()
     consumer.subscribe([TOPIC])
-    handled = consume(consumer, conn, AvroDeserializer(registry), expected=2)
+    handled = consume(
+        consumer, make_producer(), conn, AvroDeserializer(registry), expected=2
+    )
     committed = consumer.committed([TopicPartition(TOPIC, 0)])[0].offset
     consumer.close()
 
