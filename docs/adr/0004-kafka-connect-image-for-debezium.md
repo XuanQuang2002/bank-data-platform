@@ -1,6 +1,6 @@
 # 0004: Kafka Connect image for Debezium
 
-Status: Accepted (Issue #21)
+Status: Accepted (Issue #21). Heartbeat added in #26, see [incident 0001](../incidents/0001-debezium-slot-wal-retention.md).
 
 ## Context
 
