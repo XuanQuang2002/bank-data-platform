@@ -100,3 +100,10 @@ create table if not exists berka.outbox (
     payload       jsonb not null,
     created_at    timestamptz not null default now()
 );
+
+-- One row, overwritten by Debezium's heartbeat.action.query every 10 s, so the
+-- replication slot always has a captured change to confirm (Issue #26).
+create table if not exists berka.debezium_heartbeat (
+    id      integer primary key,
+    beat_at timestamptz not null
+);
