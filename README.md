@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 2 of 9 complete (core banking data, a live transaction feed and a transaction API). Updated weekly.
+**Status:** Phase 3 of 9 complete (core banking data, a transaction API, and CDC to Kafka with a crash-safe, exactly-once-in-effect consumer). Updated weekly.
 
 ## The story
 
@@ -23,7 +23,8 @@ a production team expects: idempotent jobs, automated tests, CI and documented d
 flowchart LR
     replay[Replayer] --> pg[(Postgres)]
     api[Transaction API] --> pg
-    pg -.->|Debezium CDC| kafka[Kafka]
+    pg -->|Debezium CDC| kafka[Kafka]
+    kafka --> consumer[Account consumer]
     kafka -.-> spark[Spark Streaming]
     spark -.-> lake[(MinIO lakehouse<br/>bronze / silver / gold)]
     lake -.-> dbt[dbt warehouse]
@@ -58,8 +59,8 @@ flowchart LR
     sr[("Schema Registry")]
 
     subgraph kafka["Kafka (KRaft)"]
-        topic["account events topic<br/>partitioned by account_id"]
-        dlq["dead-letter topic (.dlq)"]
+        topic["outbox.event.account<br/>3 partitions, key = account_id"]
+        dlq["outbox.event.account.dlq"]
     end
 
     subgraph consumer["Account consumer"]
@@ -69,31 +70,31 @@ flowchart LR
         commit["commit Kafka offset"]
     end
 
-    totals[("per-account totals<br/>+ processed event ids")]
+    totals[("consumer.account_totals<br/>+ consumer.processed_events")]
 
     api --> trans
     api --> outbox
     api --> idem
     replay --> trans
-    replay -.-> outbox
-    outbox -.-> wal
-    wal -.-> dbz
-    dbz -.-> router
-    router -.-> avro
-    avro -.->|register schema| sr
-    avro -.-> topic
-    topic -.-> poll
-    poll -.-> check
-    check -.->|yes| dbtx
-    check -.->|no| dlq
-    dbtx -.-> totals
-    dbtx -.-> commit
-    dlq -.-> commit
+    replay --> outbox
+    outbox --> wal
+    wal --> dbz
+    dbz --> router
+    router --> avro
+    avro -->|register schema| sr
+    avro --> topic
+    topic --> poll
+    poll --> check
+    check -->|yes| dbtx
+    check -->|no| dlq
+    dbtx --> totals
+    dbtx --> commit
+    dlq --> commit
 ```
 
-Solid lines are built; dashed lines are Sprint 3.
+All of it is built and tested (Sprint 3).
 
-1. **Write:** the API (and, from #22, the replayer) writes the `trans` rows and their outbox
+1. **Write:** the API and the replayer write the `trans` rows and their outbox
    events in one Postgres transaction, so an event exists exactly when its transaction committed.
 2. **Capture:** Debezium reads committed outbox rows from the write-ahead log. Nothing polls the table.
 3. **Route and encode:** the Outbox Event Router turns each row into a Kafka message keyed by
@@ -104,6 +105,9 @@ Solid lines are built; dashed lines are Sprint 3.
    changes nothing, and it commits the Kafka offset only after the database commit.
 5. **Isolate bad data:** a message that cannot be processed goes to the dead-letter topic,
    and the consumer moves on.
+6. **Survive crashes:** a test SIGKILLs the consumer mid-stream during 1,000 transfers;
+   after the restart every one of the 2,000 events is counted exactly once
+   ([write-up](docs/consumer-crash-test.md)).
 
 ## Tech stack
 
@@ -113,7 +117,7 @@ Solid lines are built; dashed lines are Sprint 3.
 | Source database   | Postgres 16                                    | ✅ In use   |
 | Transaction API   | FastAPI, Pydantic                              | ✅ In use   |
 | Testing           | pytest, Testcontainers                         | ✅ In use   |
-| CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | Planned     |
+| CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | ✅ In use   |
 | Processing        | Spark batch and Structured Streaming           | Planned     |
 | Lakehouse         | MinIO, Delta Lake or Iceberg, Hive Metastore   | Planned     |
 | Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
@@ -134,12 +138,18 @@ Solid lines are built; dashed lines are Sprint 3.
   or deadlock.
 - **Retries never double-charge:** a required `Idempotency-Key` header makes a retried
   request return the original response without posting again, and a test proves it.
-- **No dual writes:** every transfer writes its events to an outbox table in the same
-  transaction, ready for Debezium to publish to Kafka.
+- **No dual writes, real CDC:** every write puts its event in an outbox table in the same
+  transaction; Debezium reads it from the WAL and publishes Avro to Kafka, keyed by
+  `account_id`, with the schema in Schema Registry.
+- **Exactly-once in effect:** the consumer records each event id in the same transaction as
+  the totals update and commits offsets only afterwards. Rewinding the group to replay all
+  106,132 events left the totals unchanged, and a SIGKILL mid-stream lost and duplicated nothing.
+- **Poison messages don't stop the pipeline:** unprocessable messages go to a dead-letter
+  topic with the error in a header; outages crash and retry instead.
 - **Indexed reads:** an account's latest transactions come back in 0.015 ms instead of 25 ms
   on 2.1M rows, thanks to an index that matches both the filter and the sort.
 - **CI on every push:** ruff lint and format, unit tests and integration tests against a
-  throwaway Postgres (Testcontainers) in GitHub Actions.
+  throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
 
 Details: [docs/benchmarks.md](docs/benchmarks.md) · design decisions in [docs/adr/](docs/adr/)
 
@@ -166,6 +176,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 set -a; source .env; set +a
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_berka.sql
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_consumer.sql
+curl -X PUT -H "Content-Type: application/json" localhost:8083/connectors/outbox-connector/config -d @infra/debezium/outbox-connector.json
 PYTHONPATH=src python -m replay.load_berka
 PYTHONPATH=src python -m replay.replay_trans --rate 100
 curl localhost:8000/health
@@ -177,7 +188,7 @@ pytest
 - [x] Phase 0: Foundation (repo, Docker Compose, CI)
 - [x] Phase 1: Core banking data and transaction replayer
 - [x] Phase 2: Transaction API (idempotency keys, outbox pattern)
-- [ ] Phase 3: CDC with Debezium and Kafka
+- [x] Phase 3: CDC with Debezium and Kafka
 - [ ] Phase 4: Spark Structured Streaming with watermarks
 - [ ] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
 - [ ] Phase 6: dbt warehouse, Airflow orchestration, data quality
