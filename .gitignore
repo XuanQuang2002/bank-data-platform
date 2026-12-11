@@ -9,3 +9,5 @@ __pycache__/
 .idea/
 data/raw/
 CLAUDE.md
+target/
+.bsp/
