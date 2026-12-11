@@ -37,3 +37,16 @@ The index matches both the filter and the sort, so Postgres reads only the first
 entries for that account instead of scanning and sorting the whole table. The query
 became about 1,600x faster; the API now spends most of its ~6 ms opening a new database
 connection per request, not running the query.
+
+## Account consumer (Issues #23, #25)
+
+One database commit and one synchronous offset commit per message.
+
+| Run                               | Events  | Time   | Events/sec | Notes                                     |
+| --------------------------------- | ------- | ------ | ---------- | ----------------------------------------- |
+| Whole topic, consumer on the Mac  | 106,132 | ~123 s | ~860       | Through `localhost:9092`, first run (#23) |
+| Catch-up after a crash, in Docker | 1,160   | 0.58 s | ~2,000     | Container on the Docker network (#25)     |
+
+Crash recovery (#25): peak lag 1,160 events; nothing was applied for 45.0 s after the
+restart, which is Kafka's default `session.timeout.ms`. Details in
+[consumer-crash-test.md](consumer-crash-test.md).

@@ -21,16 +21,29 @@ set -a; source .env; set +a
 RUN_CRASH_TEST=1 pytest -s tests/account_consumer/test_consumer_crash.py
 ```
 
-## Account consumer (Issues #23, #25)
+## Result (2026-12-11)
 
-One database commit and one synchronous offset commit per message.
+| Measure | Value |
+|---|---|
+| Transfers sent | 1,000 in 9.1 s (110/s, 220 events/s) |
+| Events applied before the kill | 840 |
+| Peak lag (events not yet applied at restart) | 1,160 |
+| Gap with nothing applied | 45.0 s |
+| Catch-up after the consumer rejoined | 1,160 events in 0.58 s (~2,000 events/s) |
+| New events counted | 2,000 (expected 2,000) |
+| Accounts that differ from the outbox | 0 |
 
-| Run                                  | Events  | Time   | Events/sec | Notes                                    |
-| ------------------------------------ | ------- | ------ | ---------- | ---------------------------------------- |
-| Whole topic, consumer on the Mac     | 106,132 | ~123 s | ~860       | Through `localhost:9092`, first run (#23) |
-| Catch-up after a crash, in Docker    | 1,160   | 0.58 s | ~2,000     | Container on the Docker network (#25)    |
+## What it shows
 
-Crash recovery (#25): peak lag 1,160 events; nothing was applied for 45.0 s after the
-restart, which is Kafka's default `session.timeout.ms`. Details in
-[consumer-crash-test.md](consumer-crash-test.md).
+- Nothing lost: offsets are committed only after the database commit (ADR 0006), so
+  every event the dead consumer had not finished was delivered again.
+- Nothing duplicated: a redelivered event finds its id in `consumer.processed_events`
+  and is skipped, in the same transaction as the totals update.
+- The 45 s gap is Kafka's default `session.timeout.ms`: after a SIGKILL the broker
+  waits that long before giving the dead member's partitions to the restarted one.
+  Static membership (`group.instance.id`) or the KIP-848 rebalance protocol would
+  shorten it; not needed for one consumer.
+- Whether this kill landed in the narrow window between the database commit and the
+  offset commit is random. That case is covered by the #23 run that rewound the group
+  and redelivered all 106,132 events without changing the totals.
 
