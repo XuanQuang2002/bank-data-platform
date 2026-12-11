@@ -150,6 +150,9 @@ All of it is built and tested (Sprint 3).
   on 2.1M rows, thanks to an index that matches both the filter and the sort.
 - **CI on every push:** ruff lint and format, unit tests and integration tests against a
   throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
+- **Incidents caused on purpose and fixed:** a Debezium slot silently holding 208 MB of WAL
+  while the outbox was quiet, reproduced, diagnosed from the logs and fixed with a
+  heartbeat table ([incident 0001](docs/incidents/0001-debezium-slot-wal-retention.md)).
 
 Details: [docs/benchmarks.md](docs/benchmarks.md) · design decisions in [docs/adr/](docs/adr/)
 
