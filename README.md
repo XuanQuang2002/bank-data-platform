@@ -26,7 +26,7 @@ flowchart LR
     pg -->|Debezium CDC| kafka[Kafka]
     kafka --> consumer[Account consumer]
     kafka -.-> spark[Spark Streaming]
-    spark -.-> lake[(MinIO lakehouse<br/>bronze / silver / gold)]
+    spark -.-> lake[(SeaweedFS lakehouse<br/>bronze / silver / gold)]
     lake -.-> dbt[dbt warehouse]
     dbt -.-> serve[API + Grafana]
     airflow[Airflow] -.-> dbt
@@ -119,7 +119,7 @@ All of it is built and tested (Sprint 3).
 | Testing           | pytest, Testcontainers                         | ✅ In use   |
 | CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | ✅ In use   |
 | Processing        | Spark batch and Structured Streaming           | Planned     |
-| Lakehouse         | MinIO, Delta Lake or Iceberg, Hive Metastore   | Planned     |
+| Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | Planned     |
 | Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
 | Orchestration     | Airflow                                        | Planned     |
 | Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
