@@ -27,3 +27,22 @@ jobs:
 
       - name: Test
         run: pytest
+  scala-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: streaming/spark-scala
+    steps:
+      - uses: actions/checkout@v5
+
+      # Same Java as the apache/spark image; sbt downloads are cached between runs.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: sbt
+
+      - uses: sbt/setup-sbt@v1
+
+      - name: Test
+        run: sbt test
