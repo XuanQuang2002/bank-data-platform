@@ -22,7 +22,7 @@ Berka timestamps are from the 1990s, so a replay script shifts them to "now" and
 1. Transaction API (FastAPI or Spring Boot): accepts payments, writes to Postgres, uses idempotency keys and the outbox pattern.
 2. CDC: Debezium streams Postgres changes to Kafka (Avro + Schema Registry), keyed by `account_id`, with a dead-letter topic.
 3. Streaming: Spark Structured Streaming (Scala) for bronze ingestion and windowed aggregates; Flink for fraud rules (optional).
-4. Lakehouse: MinIO + Delta/Iceberg with bronze, silver and gold layers, Hive Metastore as catalog.
+4. Lakehouse: SeaweedFS (S3) + Delta Lake with bronze, silver and gold layers, Hive Metastore as catalog (MinIO was archived in 2026, see ADR 0009).
 5. Batch ELT: PySpark (plus at least one Scala job) for cleansing, dedupe and MERGE upserts.
 6. Warehouse: dbt star schema with `fact_transaction`, `dim_customer` (SCD2), `dim_account`, `dim_date`, and marts for Customer 360 and daily balances.
 7. Orchestration: Airflow with retries, SLAs, sensors and backfills.
