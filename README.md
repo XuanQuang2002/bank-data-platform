@@ -164,12 +164,13 @@ Details: [docs/benchmarks.md](docs/benchmarks.md) · design decisions in [docs/a
 
 ## Quick start
 
-Requirements: Docker and Python 3.12.
+Requirements: Docker, Python 3.12, Java 21 and sbt (for the Spark job).
 
 ```bash
 git clone https://github.com/XuanQuang2002/bank-data-platform.git
 cd bank-data-platform
-cp .env.example .env                 # then set your own password
+cp .env.example .env                 # then set your own password and S3 keys
+(cd streaming/spark-scala && sbt assembly)   # builds the jar the spark-streaming service runs
 docker compose up -d
 
 python -m venv .venv && source .venv/bin/activate
@@ -180,6 +181,7 @@ set -a; source .env; set +a
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_berka.sql
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_consumer.sql
 curl -X PUT -H "Content-Type: application/json" localhost:8083/connectors/outbox-connector/config -d @infra/debezium/outbox-connector.json
+docker compose exec seaweedfs sh -c 'echo "s3.bucket.create -name lakehouse" | weed shell'
 PYTHONPATH=src python -m replay.load_berka
 PYTHONPATH=src python -m replay.replay_trans --rate 100
 curl localhost:8000/health
