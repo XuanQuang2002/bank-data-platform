@@ -130,12 +130,16 @@ services:
     restart: unless-stopped
 
   spark-streaming:
-    image: apache/spark:4.2.1-scala2.13-java21-ubuntu
+    build:
+      context: .
+      dockerfile: ./Dockerfile.spark
     # Mount the folder, not the jar file: if the jar is missing, Docker would create a directory in its place.
     volumes:
       - ./streaming/spark-scala/target/scala-2.13:/opt/jobs:ro
     environment:
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
+      AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
     command:
       - /opt/spark/bin/spark-submit
       - --master
