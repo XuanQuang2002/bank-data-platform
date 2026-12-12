@@ -128,6 +128,26 @@ services:
       schema-registry:
         condition: service_healthy
     restart: unless-stopped
+
+  spark-streaming:
+    image: apache/spark:4.2.1-scala2.13-java21-ubuntu
+    # Mount the folder, not the jar file: if the jar is missing, Docker would create a directory in its place.
+    volumes:
+      - ./streaming/spark-scala/target/scala-2.13:/opt/jobs:ro
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[*]
+      - --driver-memory
+      - 1g
+      - --class
+      - bank.streaming.AccountEventsConsole
+      - /opt/jobs/streaming.jar
+    depends_on:
+      kafka:
+        condition: service_healthy
 volumes:
   postgres_data:
   kafka_data:

@@ -9,11 +9,15 @@ lazy val root = (project in file("."))
     libraryDependencies ++= Seq(
       // Provided: the apache/spark image already has Spark, so the fat jar leaves it out.
       "org.apache.spark" %% "spark-sql" % sparkVersion % Provided,
-      // Not in the image, so it goes into the fat jar.
-      "org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVersion,
+      // Not in the image, so it goes into the fat jar. Hadoop comes with the image, so leave it out.
+      ("org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVersion)
+        .exclude("org.apache.hadoop", "hadoop-client-runtime")
+        .exclude("org.apache.hadoop", "hadoop-client-api"),
       "org.scalatest" %% "scalatest" % "3.2.20" % Test
     ),
     assembly / assemblyJarName := "streaming.jar",
+    // The image already has the Scala library.
+    assemblyPackageScala / assembleArtifact := false,
     // Spark needs these JVM flags on Java 17+. The list is copied from Spark 4.2.1's own test setup.
     // fork := true runs tests in a separate JVM so the flags take effect.
     Test / fork := true,
