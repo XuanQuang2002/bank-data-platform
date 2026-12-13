@@ -2,6 +2,7 @@ ThisBuild / scalaVersion := "2.13.18"
 ThisBuild / version := "0.1.0"
 
 val sparkVersion = "4.2.1"
+val deltaVersion = "4.4.1"
 
 lazy val root = (project in file("."))
   .settings(
@@ -9,6 +10,8 @@ lazy val root = (project in file("."))
     libraryDependencies ++= Seq(
       // Provided: the apache/spark image already has Spark, so the fat jar leaves it out.
       "org.apache.spark" %% "spark-sql" % sparkVersion % Provided,
+      // Provided: the Delta jars are baked into our Spark image (Dockerfile.spark).
+      "io.delta" %% "delta-spark_4.2" % deltaVersion % Provided,
       // Not in the image, so it goes into the fat jar. Hadoop comes with the image, so leave it out.
       ("org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVersion)
         .exclude("org.apache.hadoop", "hadoop-client-runtime")

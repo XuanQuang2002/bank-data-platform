@@ -12,5 +12,12 @@ ADD --chown=spark:spark \
 ADD --chown=spark:spark \
     --checksum=sha256:4959a9747cbb479c73c3ffbcd479bee5b014f8b2880994585a8693fb9d24675e \
     https://repo1.maven.org/maven2/software/amazon/s3/analyticsaccelerator/analyticsaccelerator-s3/1.3.1/analyticsaccelerator-s3-1.3.1.jar /opt/spark/jars/
+# Delta Lake: only the two core jars are needed for Spark (tested; Delta Kernel is not used).
+ADD --chown=spark:spark \
+    --checksum=sha256:2b1d2cd411bf0bbced64b96fe621f8ffce7bb6e394c8064ab783fc6edce449be \
+    https://repo1.maven.org/maven2/io/delta/delta-spark_4.2_2.13/4.4.1/delta-spark_4.2_2.13-4.4.1.jar /opt/spark/jars/
+ADD --chown=spark:spark \
+    --checksum=sha256:f585818d646cb3625b305270ec24f3e6f0b6ea63ed9bac1ae8f340f8faaeae8f \
+    https://repo1.maven.org/maven2/io/delta/delta-storage/4.4.1/delta-storage-4.4.1.jar /opt/spark/jars/
 
 COPY infra/spark/spark-defaults.conf /opt/spark/conf/spark-defaults.conf
