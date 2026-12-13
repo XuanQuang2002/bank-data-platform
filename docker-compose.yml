@@ -147,11 +147,14 @@ services:
       - --driver-memory
       - 1g
       - --class
-      - bank.streaming.AccountEventsConsole
+      - bank.streaming.BronzeIngest
       - /opt/jobs/streaming.jar
     depends_on:
       kafka:
         condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    restart: unless-stopped
 
   seaweedfs:
     image: chrislusf/seaweedfs:4.57
