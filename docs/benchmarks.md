@@ -50,3 +50,19 @@ One database commit and one synchronous offset commit per message.
 Crash recovery (#25): peak lag 1,160 events; nothing was applied for 45.0 s after the
 restart, which is Kafka's default `session.timeout.ms`. Details in
 [consumer-crash-test.md](consumer-crash-test.md).
+
+
+## Bronze ingestion, Kafka to Delta on SeaweedFS (Issue #29)
+
+Spark 4.2.1 in `local[*]` mode in one container, 10 s trigger, numbers from Spark's
+streaming progress log.
+
+| Run                              | Rows    | Batch time | Rows/sec | Notes                                    |
+| -------------------------------- | ------- | ---------- | -------- | ---------------------------------------- |
+| First start, whole topic         | 127,069 | 4.6 s      | ~27,500  | One micro-batch, one Delta commit        |
+| Steady state, replayer at 20/s   | ~200    | ~1.1 s     | -        | Fixed cost per Delta commit on S3        |
+| First batch after a restart      | 193     | 5.8 s      | -        | JVM warm-up and reading the Delta log    |
+
+A batch is ingested in bulk, so copying the whole topic took 4.6 s, against ~123 s for the
+per-message Python consumer (#23). The steady-state cost is mostly the fixed ~1 s of a
+Delta commit, which is why the trigger is 10 s instead of "as fast as possible".
