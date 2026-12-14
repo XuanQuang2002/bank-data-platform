@@ -1,15 +1,19 @@
 package bank.streaming
 
 import org.apache.avro.Schema
-import org.apache.spark.sql.DataFrame
+import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.avro.functions.from_avro
-import org.apache.spark.sql.functions.{col, count, lit, substr, sum, window}
+import org.apache.spark.sql.functions.{col, count, lit, substr, sum, when, window}
+import org.apache.spark.sql.streaming.Trigger
 
+import scala.io.Source
 import scala.jdk.CollectionConverters._
 
 object AccountSpend {
   // The only payload version this job reads (Schema Registry id 2). Other ids are skipped.
   val SchemaId = 2
+  val TablePath = "s3a://lakehouse/gold/account_spend_5m"
+  val CheckpointPath = "s3a://lakehouse/checkpoints/gold_account_spend_5m"
 
   // The registry schema is ["null", record]. Spark can only decode a record at the top level,
   // so we read with just the record part as the reader schema.
@@ -21,7 +25,7 @@ object AccountSpend {
   // A bronze value is a 5-byte Confluent header followed by Avro bytes.
   // Drop the header (Avro starts at byte 6), then decode: writer schema = registry schema,
   // reader schema ("avroSchema" option) = its record part.
-  
+
   def decode(bronze: DataFrame, schemaJson: String): DataFrame = {
     val options = Map("avroSchema" -> recordSchema(schemaJson)).asJava
     bronze
@@ -50,4 +54,23 @@ object AccountSpend {
         col("account_id"),
         col("debit_count"),
         col("spend"))
+        
+  def main(args: Array[String]): Unit = {
+    // Fetch the writer schema once at startup; schema id 2 always means the same text.
+    val registry = sys.env.getOrElse("SCHEMA_REGISTRY_URL", "http://localhost:8085")
+    val schemaJson = Source.fromURL(s"$registry/schemas/ids/$SchemaId/schema").mkString
+
+    val spark = SparkSession.builder().appName("account-spend").getOrCreate()
+    // observe() adds "skipped_rows" to every batch's progress log: rows with another schema id.
+    val bronze = spark.readStream.format("delta").load(BronzeIngest.TablePath)
+      .observe("skipped", count(when(col("schema_id") =!= SchemaId, 1)).as("skipped_rows"))
+
+    spendPerWindow(decode(bronze, schemaJson)).writeStream
+      .format("delta")
+      .outputMode("append")
+      .option("checkpointLocation", CheckpointPath)
+      .trigger(Trigger.ProcessingTime("30 seconds"))
+      .start(TablePath)
+      .awaitTermination()
+  }
 }

@@ -16,8 +16,9 @@ lazy val root = (project in file("."))
       ("org.apache.spark" %% "spark-sql-kafka-0-10" % sparkVersion)
         .exclude("org.apache.hadoop", "hadoop-client-runtime")
         .exclude("org.apache.hadoop", "hadoop-client-api"),
-      // Not in the image, so it goes into the fat jar. Gives from_avro / to_avro.
-      "org.apache.spark" %% "spark-avro" % sparkVersion,
+      // Not in the image, so it goes into the fat jar. intransitive(): its dependencies
+      // (xz, scala-parallel-collections, spark-tags) are already in the image and clash in assembly.
+      ("org.apache.spark" %% "spark-avro" % sparkVersion).intransitive(),
       "org.scalatest" %% "scalatest" % "3.2.20" % Test
     ),
     assembly / assemblyJarName := "streaming.jar",
