@@ -37,13 +37,10 @@ def write_day(gold: DataFrame, path: str, day: date) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Build gold for one UTC day.")
-    # date.fromisoformat rejects anything that is not a real YYYY-MM-DD date.
     parser.add_argument("--date", type=date.fromisoformat, required=True)
     day = parser.parse_args().date
-
     spark = SparkSession.builder.appName("gold_daily_balance").getOrCreate()
     silver = spark.read.format("delta").load(SILVER_PATH)
-    # Filter on the partition column, so Spark reads only that day's silver files.
     day_rows = silver.filter(F.col("event_date") == day)
     write_day(daily_balances(day_rows), GOLD_PATH, day)
     spark.stop()
