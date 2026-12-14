@@ -185,6 +185,8 @@ services:
     <<: *spark
     profiles: ["batch"]
     depends_on:
+      hive-metastore:
+        condition: service_healthy
       schema-registry:
         condition: service_healthy
       seaweedfs:

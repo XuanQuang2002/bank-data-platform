@@ -1,6 +1,9 @@
 # Spark itself comes from the official image (downloaded and GPG-verified there).
 FROM apache/spark:4.2.1-scala2.13-java21-ubuntu AS spark
 
+# Hive 4.1.0 client jars, so Spark can talk to Hive Metastore 4.x (Spark's built-in client is 2.3.10).
+FROM apache/hive:4.1.0 AS hive
+
 # Ubuntu 24.04 with Java 21, so python3 is 3.12 like the rest of the project.
 FROM eclipse-temurin:21-jre-noble
 
@@ -13,6 +16,7 @@ RUN groupadd --system --gid=185 spark && \
 
 COPY --from=spark /opt/spark /opt/spark
 COPY --from=spark /opt/entrypoint.sh /opt/decom.sh /opt/
+COPY --from=hive /opt/hive/lib /opt/hive-client
 
 ENV SPARK_HOME=/opt/spark
 WORKDIR /opt/spark/work-dir
