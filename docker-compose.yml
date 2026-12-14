@@ -10,6 +10,7 @@ x-spark: &spark
   # Mount the folder, not the jar file: if the jar is missing, Docker would create a directory in its place.
   volumes:
     - ./streaming/spark-scala/target/scala-2.13:/opt/jobs:ro
+    - ./src/batch:/opt/batch:ro
   environment:
     KAFKA_BOOTSTRAP_SERVERS: kafka:29092
     SCHEMA_REGISTRY_URL: http://schema-registry:8081
