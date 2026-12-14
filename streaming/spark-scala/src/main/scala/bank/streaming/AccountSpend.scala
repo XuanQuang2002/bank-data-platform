@@ -54,11 +54,15 @@ object AccountSpend {
         col("account_id"),
         col("debit_count"),
         col("spend"))
+  // The writer schema for SchemaId from Schema Registry. Id 2 always means the same text,
+  // so jobs fetch it once at startup.
+  def fetchSchema(): String = {
+    val registry = sys.env.getOrElse("SCHEMA_REGISTRY_URL", "http://localhost:8085")
+    Source.fromURL(s"$registry/schemas/ids/$SchemaId/schema").mkString
+  }
         
   def main(args: Array[String]): Unit = {
-    // Fetch the writer schema once at startup; schema id 2 always means the same text.
-    val registry = sys.env.getOrElse("SCHEMA_REGISTRY_URL", "http://localhost:8085")
-    val schemaJson = Source.fromURL(s"$registry/schemas/ids/$SchemaId/schema").mkString
+    val schemaJson = fetchSchema()
 
     val spark = SparkSession.builder().appName("account-spend").getOrCreate()
     // observe() adds "skipped_rows" to every batch's progress log: rows with another schema id.

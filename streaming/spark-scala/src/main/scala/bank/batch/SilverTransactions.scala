@@ -1,10 +1,14 @@
 package bank.batch
 
+import java.time.LocalDate
+
+import bank.streaming.{AccountSpend, BronzeIngest}
 import io.delta.tables.DeltaTable
-import org.apache.spark.sql.DataFrame
+import org.apache.spark.sql.{DataFrame, SparkSession}
 import org.apache.spark.sql.functions.{col, lit, to_date}
 
 object SilverTransactions {
+  val TablePath = "s3a://lakehouse/silver/transactions"
   // Decoded events -> one typed row per trans_id for one day (UTC).
   // Transactions never change, so any copy of a duplicate is as good as another.
   def toSilver(decoded: DataFrame, date: String): DataFrame =
@@ -35,5 +39,21 @@ object SilverTransactions {
       .merge(silver.as("s"), "t.event_date = s.event_date and t.trans_id = s.trans_id")
       .whenNotMatched().insertAll()
       .execute()
+  }
+  
+  def main(args: Array[String]): Unit = {
+    // LocalDate.parse fails fast on a bad date instead of silently matching nothing.
+    val date = args match {
+      case Array("--date", d) => LocalDate.parse(d).toString
+      case _ => throw new IllegalArgumentException("usage: SilverTransactions --date YYYY-MM-DD")
+    }
+    val spark = SparkSession.builder().appName("silver-transactions").getOrCreate()
+
+    // An event reaches Kafka after it is created, so bronze files from before the day are skipped.
+    val bronze = spark.read.format("delta").load(BronzeIngest.TablePath)
+      .filter(col("kafka_timestamp") >= lit(date).cast("timestamp"))
+    val silver = toSilver(AccountSpend.decode(bronze, AccountSpend.fetchSchema()), date)
+    mergeIntoSilver(silver, TablePath)
+    spark.stop()
   }
 }
