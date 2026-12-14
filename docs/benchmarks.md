@@ -66,3 +66,15 @@ streaming progress log.
 A batch is ingested in bulk, so copying the whole topic took 4.6 s, against ~123 s for the
 per-message Python consumer (#23). The steady-state cost is mostly the fixed ~1 s of a
 Delta commit, which is why the trigger is 10 s instead of "as fast as possible".
+
+## Account spend, bronze Delta to 5-minute windows (Issue #30)
+
+Spark 4.2.1 in `local[*]` mode in one container, 30 s trigger, replayer at 10/s.
+
+| Run                         | Rows    | Batch time | Notes                                         |
+| --------------------------- | ------- | ---------- | --------------------------------------------- |
+| First start, whole bronze   | 130,722 | 14.8 s     | 5 rows skipped (4 v1 + 1 poison), 4,652 state rows |
+| Steady state                | ~300    | ~5 s       | Includes state store write and a Delta commit |
+
+The steady-state batch is slower than bronze (~1.1 s) because each batch also saves the window
+state to the checkpoint on S3. The job uses about 1.6 GiB of memory with a 1 GB driver.
