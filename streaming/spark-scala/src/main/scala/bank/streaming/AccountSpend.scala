@@ -3,7 +3,7 @@ package bank.streaming
 import org.apache.avro.Schema
 import org.apache.spark.sql.DataFrame
 import org.apache.spark.sql.avro.functions.from_avro
-import org.apache.spark.sql.functions.{col, lit, substr}
+import org.apache.spark.sql.functions.{col, count, lit, substr, sum, window}
 
 import scala.jdk.CollectionConverters._
 
@@ -21,6 +21,7 @@ object AccountSpend {
   // A bronze value is a 5-byte Confluent header followed by Avro bytes.
   // Drop the header (Avro starts at byte 6), then decode: writer schema = registry schema,
   // reader schema ("avroSchema" option) = its record part.
+  
   def decode(bronze: DataFrame, schemaJson: String): DataFrame = {
     val options = Map("avroSchema" -> recordSchema(schemaJson)).asJava
     bronze
@@ -28,4 +29,25 @@ object AccountSpend {
       .select(from_avro(substr(col("value"), lit(6)), schemaJson, options).as("payload"))
       .select("payload.*")
   }
+  // Same debit rule as the Python account consumer.
+  val DebitTypes = Seq("VYDAJ", "VYBER")
+
+  // Spend per account in 5-minute event-time windows. The 10-minute watermark says how late
+  // an event may arrive; a window is written once, when the watermark passes its end.
+  def spendPerWindow(events: DataFrame): DataFrame =
+    events
+      .filter(col("type").isin(DebitTypes: _*))
+      .select(
+        col("account_id"),
+        col("amount").cast("decimal(14,2)").as("amount"),
+        col("created_at").cast("timestamp").as("event_time"))
+      .withWatermark("event_time", "10 minutes")
+      .groupBy(window(col("event_time"), "5 minutes"), col("account_id"))
+      .agg(count(lit(1)).as("debit_count"), sum("amount").as("spend"))
+      .select(
+        col("window.start").as("window_start"),
+        col("window.end").as("window_end"),
+        col("account_id"),
+        col("debit_count"),
+        col("spend"))
 }
