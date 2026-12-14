@@ -1,5 +1,6 @@
 package bank.batch
 
+import java.nio.file.Files
 import org.apache.spark.sql.SparkSession
 import org.apache.spark.sql.types.{DateType, DecimalType, TimestampType}
 import org.scalatest.funsuite.AnyFunSuite
@@ -30,5 +31,31 @@ class SilverTransactionsSpec extends AnyFunSuite {
     assert(silver.schema("created_at").dataType == TimestampType)
     assert(silver.schema("date").dataType == DateType)
     assert(silver.schema("event_date").dataType == DateType)
+  }
+
+  test("mergeIntoSilver twice for the same day gives the same rows") {
+    val spark = SparkSession.builder().master("local[1]").appName("test")
+      .config("spark.sql.session.timeZone", "UTC")
+      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+      .getOrCreate()
+    import spark.implicits._
+
+    val decoded = Seq(
+      (1, 10, "2026-12-14", "VYDAJ", "100.50", "900.00", "2026-12-14T08:00:00+00:00"),
+      (1, 10, "2026-12-14", "VYDAJ", "100.50", "900.00", "2026-12-14T08:00:00+00:00"), // duplicate
+      (2, 10, "2026-12-14", "PRIJEM", "50.00", "950.50", "2026-12-14T09:00:00+00:00")
+    ).toDF("trans_id", "account_id", "date", "type", "amount", "balance", "created_at")
+    val silver = SilverTransactions.toSilver(decoded, "2026-12-14")
+    val path = Files.createTempDirectory("silver").resolve("transactions").toString
+
+    SilverTransactions.mergeIntoSilver(silver, path)
+    val firstRun = spark.read.format("delta").load(path).orderBy("trans_id").collect().toSeq
+    SilverTransactions.mergeIntoSilver(silver, path)
+    val secondRun = spark.read.format("delta").load(path).orderBy("trans_id").collect().toSeq
+    spark.stop()
+
+    assert(firstRun.map(_.getAs[Int]("trans_id")) == Seq(1, 2))
+    assert(secondRun == firstRun)
   }
 }
