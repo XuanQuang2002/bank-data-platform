@@ -78,3 +78,16 @@ Spark 4.2.1 in `local[*]` mode in one container, 30 s trigger, replayer at 10/s.
 
 The steady-state batch is slower than bronze (~1.1 s) because each batch also saves the window
 state to the checkpoint on S3. The job uses about 1.6 GiB of memory with a 1 GB driver.
+
+## Streaming restart after SIGKILL (Issue #31)
+
+Both jobs killed for 2 min 50 s while the replayer ran at 10/s (~1,700 events waiting).
+
+| Job   | Batch after restart | Rows  | Batch time | Rows/sec |
+| ----- | ------------------- | ----- | ---------- | -------- |
+| Bronze | first               | 1,780 | 10.2 s     | ~175     |
+| Spend  | first               | 305   | 16.1 s     | -        |
+| Spend  | second              | 1,912 | 3.8 s      | ~500     |
+
+The first spend batch is slow because the JVM warms up and the window state is reloaded
+from the checkpoint on S3. Both jobs were back to normal batch times within 30 s.
