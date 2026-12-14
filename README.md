@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 3 of 9 complete (core banking data, a transaction API, and CDC to Kafka with a crash-safe, exactly-once-in-effect consumer). Updated weekly.
+**Status:** Phase 4 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, and Spark Structured Streaming into a Delta lakehouse with watermarked windows). Updated weekly.
 
 ## The story
 
@@ -25,8 +25,8 @@ flowchart LR
     api[Transaction API] --> pg
     pg -->|Debezium CDC| kafka[Kafka]
     kafka --> consumer[Account consumer]
-    kafka -.-> spark[Spark Streaming]
-    spark -.-> lake[(SeaweedFS lakehouse<br/>bronze / silver / gold)]
+    kafka --> spark[Spark Streaming]
+    spark --> lake[(SeaweedFS lakehouse<br/>bronze / silver / gold)]
     lake -.-> dbt[dbt warehouse]
     dbt -.-> serve[API + Grafana]
     airflow[Airflow] -.-> dbt
@@ -113,13 +113,13 @@ All of it is built and tested (Sprint 3).
 
 | Area              | Tools                                          | Status      |
 | ----------------- | ---------------------------------------------- | ----------- |
-| Languages         | Python 3.12, SQL, Scala                        | Python, SQL |
+| Languages         | Python 3.12, SQL, Scala                        | ✅ In use   |
 | Source database   | Postgres 16                                    | ✅ In use   |
 | Transaction API   | FastAPI, Pydantic                              | ✅ In use   |
 | Testing           | pytest, Testcontainers                         | ✅ In use   |
 | CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | ✅ In use   |
-| Processing        | Spark batch and Structured Streaming           | Planned     |
-| Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | Planned     |
+| Processing        | Spark batch and Structured Streaming           | Streaming   |
+| Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | SeaweedFS, Delta |
 | Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
 | Orchestration     | Airflow                                        | Planned     |
 | Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
@@ -148,8 +148,15 @@ All of it is built and tested (Sprint 3).
   topic with the error in a header; outages crash and retry instead.
 - **Indexed reads:** an account's latest transactions come back in 0.015 ms instead of 25 ms
   on 2.1M rows, thanks to an index that matches both the filter and the sort.
-- **CI on every push:** ruff lint and format, unit tests and integration tests against a
-  throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
+- **Exactly-once into the lakehouse:** a Scala Structured Streaming job copies every Kafka
+  message to a bronze Delta table on SeaweedFS (127k messages in 4.6 s). After a SIGKILL of
+  both streaming jobs, bronze had exactly one row per Kafka offset, with no gap
+  ([write-up](docs/streaming-restart-test.md)).
+- **Event time, not arrival time:** spend per account in 5-minute windows with a 10-minute
+  watermark, written once per window in append mode. A live back-dated event 5 minutes old
+  was counted; one 30 minutes old was dropped from the aggregate but kept in bronze
+  ([ADR 0011](docs/adr/0011-windowed-spend-watermark-append.md)).
+- **CI on every push:** ruff lint and format, Scala tests with sbt, unit tests and integration tests against a throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
 - **Incidents caused on purpose and fixed:** a Debezium slot silently holding 208 MB of WAL
   while the outbox was quiet, reproduced, diagnosed from the logs and fixed with a
   heartbeat table ([incident 0001](docs/incidents/0001-debezium-slot-wal-retention.md)).
@@ -194,7 +201,7 @@ pytest
 - [x] Phase 1: Core banking data and transaction replayer
 - [x] Phase 2: Transaction API (idempotency keys, outbox pattern)
 - [x] Phase 3: CDC with Debezium and Kafka
-- [ ] Phase 4: Spark Structured Streaming with watermarks
+- [x] Phase 4: Spark Structured Streaming with watermarks
 - [ ] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
 - [ ] Phase 6: dbt warehouse, Airflow orchestration, data quality
 - [ ] Phase 7: Fraud rules with Flink (optional)
