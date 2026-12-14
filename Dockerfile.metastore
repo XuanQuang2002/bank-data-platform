@@ -1,0 +1,10 @@
+# Hive Metastore 4.1.0: the newest version Spark 4.2.1 supports (spark.sql.hive.metastore.version).
+FROM apache/hive:standalone-metastore-4.1.0
+
+# The image has no Postgres driver. --checksum fails the build if the download is ever different.
+ADD --chown=hive:hive \
+    --checksum=sha256:9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881 \
+    https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar /opt/hive/lib/
+
+# Copied in directly: the image's HIVE_CUSTOM_CONF_DIR option needs `find`, which the image does not have.
+COPY infra/hive/core-site.xml /opt/hive/conf/core-site.xml

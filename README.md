@@ -187,6 +187,7 @@ pip install -r requirements.txt -r requirements-dev.txt
 set -a; source .env; set +a
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_berka.sql
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_consumer.sql
+docker compose exec -T -e HIVE_DB_PASSWORD postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v hive_password="$HIVE_DB_PASSWORD"' < sql/schema_metastore.sql
 curl -X PUT -H "Content-Type: application/json" localhost:8083/connectors/outbox-connector/config -d @infra/debezium/outbox-connector.json
 docker compose exec seaweedfs sh -c 'echo "s3.bucket.create -name lakehouse" | weed shell'
 PYTHONPATH=src python -m replay.load_berka
