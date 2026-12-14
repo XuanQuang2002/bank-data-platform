@@ -1,3 +1,5 @@
+from datetime import date
+
 from pyspark.sql import DataFrame
 from pyspark.sql import functions as F
 
@@ -16,4 +18,15 @@ def daily_balances(silver: DataFrame) -> DataFrame:
         F.sum(F.when(is_debit, F.col("amount")).otherwise(0)).alias("debit_total"),
         F.sum(F.when(is_credit, F.col("amount")).otherwise(0)).alias("credit_total"),
         F.max_by("balance", position_in_day).alias("closing_balance"),
+    )
+
+
+def write_day(gold: DataFrame, path: str, day: date) -> None:
+    """Replace one day in the gold table. Other days are not touched, so a re-run gives the same table."""
+    (
+        gold.write.format("delta")
+        .mode("overwrite")
+        .option("replaceWhere", f"event_date = '{day.isoformat()}'")
+        .partitionBy("event_date")
+        .save(path)
     )
