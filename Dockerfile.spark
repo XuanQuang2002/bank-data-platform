@@ -1,4 +1,23 @@
-FROM apache/spark:4.2.1-scala2.13-java21-ubuntu
+# Spark itself comes from the official image (downloaded and GPG-verified there).
+FROM apache/spark:4.2.1-scala2.13-java21-ubuntu AS spark
+
+# Ubuntu 24.04 with Java 21, so python3 is 3.12 like the rest of the project.
+FROM eclipse-temurin:21-jre-noble
+
+# Same user (uid 185) and OS packages the official image sets up for Spark's scripts.
+RUN groupadd --system --gid=185 spark && \
+    useradd --system --uid=185 --gid=spark -d /nonexistent spark && \
+    apt-get update && \
+    apt-get install -y --no-install-recommends bash tini procps gosu libnss-wrapper python3 && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY --from=spark /opt/spark /opt/spark
+COPY --from=spark /opt/entrypoint.sh /opt/decom.sh /opt/
+
+ENV SPARK_HOME=/opt/spark
+WORKDIR /opt/spark/work-dir
+USER spark
+ENTRYPOINT ["/opt/entrypoint.sh"]
 
 # S3A connector for s3a:// paths. hadoop-aws must match the image's Hadoop (3.5.0);
 # the AWS SDK and analytics accelerator versions are the ones hadoop-aws 3.5.0 was built with.
