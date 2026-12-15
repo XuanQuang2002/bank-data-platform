@@ -1,9 +1,7 @@
-from collections.abc import Iterator
 from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
-import pytest
 from pyspark.sql import SparkSession
 
 from batch.gold_daily_balance import daily_balances, write_day
@@ -13,23 +11,6 @@ SILVER_SCHEMA = (
     "trans_id int, account_id int, type string, amount decimal(12,2), "
     "balance decimal(12,2), created_at timestamp, event_date date"
 )
-
-
-@pytest.fixture(scope="module")
-def spark() -> Iterator[SparkSession]:
-    session = (
-        SparkSession.builder.master("local[1]")
-        .appName("test")
-        .config("spark.jars.packages", "io.delta:delta-spark_4.2_2.13:4.4.1")
-        .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
-        .config(
-            "spark.sql.catalog.spark_catalog",
-            "org.apache.spark.sql.delta.catalog.DeltaCatalog",
-        )
-        .getOrCreate()
-    )
-    yield session
-    session.stop()
 
 
 def test_daily_balances_totals_and_closing_balance(spark: SparkSession) -> None:
