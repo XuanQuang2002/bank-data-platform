@@ -42,5 +42,9 @@ ADD --chown=spark:spark \
 ADD --chown=spark:spark \
     --checksum=sha256:f585818d646cb3625b305270ec24f3e6f0b6ea63ed9bac1ae8f340f8faaeae8f \
     https://repo1.maven.org/maven2/io/delta/delta-storage/4.4.1/delta-storage-4.4.1.jar /opt/spark/jars/
+# Postgres JDBC driver, for batch jobs that read the source database (same jar as Dockerfile.metastore).
+ADD --chown=spark:spark \
+    --checksum=sha256:9776fca62dfc84f312d5c1aff9791f6f3cf56d518a8eca4a3a8dca7a95ef8881 \
+    https://repo1.maven.org/maven2/org/postgresql/postgresql/42.7.15/postgresql-42.7.15.jar /opt/spark/jars/
 
 COPY infra/spark/spark-defaults.conf /opt/spark/conf/spark-defaults.conf

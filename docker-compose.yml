@@ -16,6 +16,8 @@ x-spark: &spark
     SCHEMA_REGISTRY_URL: http://schema-registry:8081
     AWS_ACCESS_KEY_ID: ${S3_ACCESS_KEY:?set S3_ACCESS_KEY in .env}
     AWS_SECRET_ACCESS_KEY: ${S3_SECRET_KEY:?set S3_SECRET_KEY in .env}
+    POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
+    LAKE_READER_PASSWORD: ${LAKE_READER_PASSWORD:?set LAKE_READER_PASSWORD in .env}
 
 services:
   postgres:
@@ -185,6 +187,8 @@ services:
     <<: *spark
     profiles: ["batch"]
     depends_on:
+      postgres:
+        condition: service_healthy
       hive-metastore:
         condition: service_healthy
       schema-registry:
