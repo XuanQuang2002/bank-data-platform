@@ -32,6 +32,10 @@ jobs:
 
       - name: Test
         run: pytest
+
+      - name: dbt parse
+        working-directory: dbt
+        run: dbt parse
   scala-test:
     runs-on: ubuntu-latest
     defaults:
