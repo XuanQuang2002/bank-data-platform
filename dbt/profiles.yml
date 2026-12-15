@@ -1,0 +1,12 @@
+# dbt sends SQL to the spark-thrift service. No password: the Thrift Server has no auth locally.
+bank_warehouse:
+  target: dev
+  outputs:
+    dev:
+      type: spark
+      method: thrift
+      host: localhost
+      port: 10000
+      user: dbt
+      schema: analytics
+      threads: 1

@@ -11,3 +11,4 @@ data/raw/
 CLAUDE.md
 target/
 .bsp/
+dbt/logs/

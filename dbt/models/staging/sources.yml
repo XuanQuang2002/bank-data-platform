@@ -1,0 +1,13 @@
+version: 2
+
+sources:
+  - name: silver
+    schema: silver
+    tables:
+      - name: transactions
+      - name: account
+      - name: client
+      - name: disp
+      - name: district
+      - name: card
+      - name: loan

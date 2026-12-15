@@ -1,0 +1,13 @@
+name: bank_warehouse
+version: "1.0"
+profile: bank_warehouse
+
+models:
+  bank_warehouse:
+    # Every model is a Delta table (or view) in the Hive Metastore, next to the lake's own tables.
+    +file_format: delta
+    staging:
+      +materialized: view
+flags:
+  # Do not send anonymous usage events to dbt Labs.
+  send_anonymous_usage_stats: false
