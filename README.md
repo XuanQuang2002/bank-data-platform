@@ -222,8 +222,8 @@ pytest
 - [x] Phase 3: CDC with Debezium and Kafka
 - [x] Phase 4: Spark Structured Streaming with watermarks
 - [x] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
-- [ ] Phase 6: dbt warehouse, Airflow orchestration, data quality
-- [ ] Phase 7: Fraud rules with Flink (optional)
+- [ ] Phase 6: dbt warehouse (star schema, SCD2, marts)
+- [ ] Phase 7: Data quality and Airflow orchestration (one-command backfill)
 - [ ] Phase 8: Performance tuning on 50-100M rows
 - [ ] Phase 9: Kubernetes, Helm, Terraform, Grafana
 
