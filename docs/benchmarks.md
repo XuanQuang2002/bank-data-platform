@@ -91,3 +91,20 @@ Both jobs killed for 2 min 50 s while the replayer ran at 10/s (~1,700 events wa
 
 The first spend batch is slow because the JVM warms up and the window state is reloaded
 from the checkpoint on S3. Both jobs were back to normal batch times within 30 s.
+
+
+## Batch re-runs, silver and gold for one day (Issue #35)
+
+Spark 4.2.1 in `local[*]` mode in one container, day 2026-12-14. Wall time is the whole
+`docker compose run`, including about 5 s of Spark startup.
+
+| Job | Run | Rows read | Rows written | Wall time | Rows/sec |
+| --- | --- | --------- | ------------ | --------- | -------- |
+| Silver | first run (#32) | ~70,000 bronze | 68,138 | MERGE 17.0 s | ~4,000 |
+| Silver | re-run | ~104,000 bronze | 0 (no commit) | 21 s (MERGE 13 s) | ~5,000 |
+| Gold | run 1 | 68,138 silver | 1,166 | 13 s | ~5,200 |
+| Gold | run 2 | 68,138 silver | 1,166 | 14 s | ~4,900 |
+
+The silver re-run reads more bronze than the first run, because bronze now also holds the
+next day's events and the job reads everything since `--date`. Gold reads only one silver
+partition (`event_date` filter), so its input stays 68,138 rows.
