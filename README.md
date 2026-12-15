@@ -11,7 +11,7 @@ Spark, dbt and Airflow.
 
 A retail bank needs two things from its transaction data:
 
-1. **Real-time monitoring:** spot unusual spending (velocity and fraud rules) within seconds.
+1. **Real-time monitoring:** spot unusual spending (velocity rules) within seconds.
 2. **A trusted warehouse:** Customer 360, daily balances and risk reporting, served through APIs.
 
 This project builds both on public data (the Berka Czech bank dataset), with the practices
