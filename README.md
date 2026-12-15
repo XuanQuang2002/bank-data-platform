@@ -208,6 +208,7 @@ PYTHONPATH=src python -m replay.replay_trans --rate 100
 # then register the lakehouse tables by name:
 docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g --class bank.batch.SilverTransactions /opt/jobs/streaming.jar --date $(date -u +%F)
 docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/gold_daily_balance.py --date $(date -u +%F)
+docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/reference_tables.py
 docker compose run --rm spark-batch /opt/spark/bin/spark-sql --master 'local[*]' -e "$(cat infra/spark/register_tables.sql)"
 curl localhost:8000/health
 pytest

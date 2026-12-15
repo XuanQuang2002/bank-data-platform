@@ -15,3 +15,21 @@ using delta location 's3a://lakehouse/gold/daily_account_balance';
 
 create table if not exists gold.account_spend_5m
 using delta location 's3a://lakehouse/gold/account_spend_5m';
+
+create table if not exists silver.account
+using delta location 's3a://lakehouse/silver/account';
+
+create table if not exists silver.client
+using delta location 's3a://lakehouse/silver/client';
+
+create table if not exists silver.disp
+using delta location 's3a://lakehouse/silver/disp';
+
+create table if not exists silver.district
+using delta location 's3a://lakehouse/silver/district';
+
+create table if not exists silver.card
+using delta location 's3a://lakehouse/silver/card';
+
+create table if not exists silver.loan
+using delta location 's3a://lakehouse/silver/loan';
