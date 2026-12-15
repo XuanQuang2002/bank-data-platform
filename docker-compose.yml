@@ -1,5 +1,5 @@
 # Host ports: 5432 postgres, 8000 api, 9092 kafka, 8085 schema registry, 8334 seaweedfs s3
-# 8083 kafka connect (#21), 8080 airflow (phase 6). 8081/8082/5433 are used by other projects.
+# 8083 kafka connect (#21), 10000 spark thrift server (#37), 8080 airflow (phase 7). 8081/8082/5433 are used by other projects.
 
 # Shared by every Spark service: one image, the job jar, and the connection settings.
 x-spark: &spark
@@ -195,6 +195,36 @@ services:
         condition: service_healthy
       seaweedfs:
         condition: service_healthy
+
+  spark-thrift:
+    <<: *spark
+    depends_on:
+      hive-metastore:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    # dbt connects here (thrift method). Same image and spark-defaults as the jobs,
+    # so it sees the same Hive Metastore tables and writes Delta to the same lake.
+    ports:
+      - "10000:10000"
+    # spark-submit runs in the foreground; start-thriftserver.sh would daemonize and the container would exit.
+    command:
+      - /opt/spark/bin/spark-submit
+      - --master
+      - local[*]
+      - --driver-memory
+      - 1g
+      - --class
+      - org.apache.spark.sql.hive.thriftserver.HiveThriftServer2
+      - spark-internal
+    healthcheck:
+      # Healthy when the Thrift port accepts connections.
+      test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/10000'"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
 
   hive-metastore:
     build:
