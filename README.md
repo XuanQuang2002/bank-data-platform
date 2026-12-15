@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 4 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, and Spark Structured Streaming into a Delta lakehouse with watermarked windows). Updated weekly.
+**Status:** Phase 5 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, Spark Structured Streaming into a Delta lakehouse, and idempotent batch jobs from bronze to silver and gold, with tables registered in Hive Metastore). Updated weekly.
 
 ## The story
 
@@ -27,6 +27,8 @@ flowchart LR
     kafka --> consumer[Account consumer]
     kafka --> spark[Spark Streaming]
     spark --> lake[(SeaweedFS lakehouse<br/>bronze / silver / gold)]
+    lake <--> batch[Spark batch<br/>silver + gold]
+    hms[(Hive Metastore)] --- lake
     lake -.-> dbt[dbt warehouse]
     dbt -.-> serve[API + Grafana]
     airflow[Airflow] -.-> dbt
@@ -118,8 +120,8 @@ All of it is built and tested (Sprint 3).
 | Transaction API   | FastAPI, Pydantic                              | ✅ In use   |
 | Testing           | pytest, Testcontainers                         | ✅ In use   |
 | CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | ✅ In use   |
-| Processing        | Spark batch and Structured Streaming           | Streaming   |
-| Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | SeaweedFS, Delta |
+| Processing        | Spark batch and Structured Streaming           | ✅ In use   |
+| Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | ✅ In use   |
 | Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
 | Orchestration     | Airflow                                        | Planned     |
 | Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
@@ -156,6 +158,15 @@ All of it is built and tested (Sprint 3).
   watermark, written once per window in append mode. A live back-dated event 5 minutes old
   was counted; one 30 minutes old was dropped from the aggregate but kept in bronze
   ([ADR 0011](docs/adr/0011-windowed-spend-watermark-append.md)).
+- **Batch jobs that are safe to re-run:** silver uses an insert-only MERGE on `trans_id`, gold
+  recomputes a day and replaces only that partition (`replaceWhere`). Re-running both for one
+  day: silver made no new commit, and gold's new version differed by 0 rows (68,138
+  transactions, 1,166 accounts) ([write-up](docs/batch-rerun-test.md),
+  [ADR 0013](docs/adr/0013-merge-for-silver-replacewhere-for-gold.md)).
+- **Tables by name, versions checked:** bronze, silver and gold are registered in Hive Metastore
+  4.1.0 and survive a full restart. Spark's built-in Hive client failed against Hive 4, found in
+  a prototype, so Spark loads the matching 4.1.0 client
+  ([ADR 0012](docs/adr/0012-hive-metastore-4-1-with-matching-client.md)).
 - **CI on every push:** ruff lint and format, Scala tests with sbt, unit tests and integration tests against a throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
 - **Incidents caused on purpose and fixed:** a Debezium slot silently holding 208 MB of WAL
   while the outbox was quiet, reproduced, diagnosed from the logs and fixed with a
@@ -177,7 +188,7 @@ Requirements: Docker, Python 3.12, Java 21 and sbt (for the Spark job).
 git clone https://github.com/XuanQuang2002/bank-data-platform.git
 cd bank-data-platform
 cp .env.example .env                 # then set your own password and S3 keys
-(cd streaming/spark-scala && sbt assembly)   # builds the jar the spark-streaming service runs
+(cd streaming/spark-scala && sbt assembly)   # builds the jar the Spark jobs run
 docker compose up -d
 
 python -m venv .venv && source .venv/bin/activate
@@ -192,6 +203,11 @@ curl -X PUT -H "Content-Type: application/json" localhost:8083/connectors/outbox
 docker compose exec seaweedfs sh -c 'echo "s3.bucket.create -name lakehouse" | weed shell'
 PYTHONPATH=src python -m replay.load_berka
 PYTHONPATH=src python -m replay.replay_trans --rate 100
+# After ~20 minutes of replay (bronze and the spend windows have data), build today's silver and gold,
+# then register the lakehouse tables by name:
+docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g --class bank.batch.SilverTransactions /opt/jobs/streaming.jar --date $(date -u +%F)
+docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/gold_daily_balance.py --date $(date -u +%F)
+docker compose run --rm spark-batch /opt/spark/bin/spark-sql --master 'local[*]' -e "$(cat infra/spark/register_tables.sql)"
 curl localhost:8000/health
 pytest
 ```
@@ -203,7 +219,7 @@ pytest
 - [x] Phase 2: Transaction API (idempotency keys, outbox pattern)
 - [x] Phase 3: CDC with Debezium and Kafka
 - [x] Phase 4: Spark Structured Streaming with watermarks
-- [ ] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
+- [x] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
 - [ ] Phase 6: dbt warehouse, Airflow orchestration, data quality
 - [ ] Phase 7: Fraud rules with Flink (optional)
 - [ ] Phase 8: Performance tuning on 50-100M rows
