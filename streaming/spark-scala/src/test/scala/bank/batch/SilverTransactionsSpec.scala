@@ -87,4 +87,43 @@ class SilverTransactionsSpec extends AnyFunSuite {
     assert(columns == Seq("trans_id", "account_id", "date", "type", "amount", "balance",
       "created_at", "event_date", "reason"))
   }
+
+    test("a bad row goes to quarantine with its reason, a good row to silver; a re-run changes neither") {
+    val spark = SparkSession.builder().master("local[1]").appName("test")
+      .config("spark.sql.session.timeZone", "UTC")
+      .config("spark.sql.extensions", "io.delta.sql.DeltaSparkSessionExtension")
+      .config("spark.sql.catalog.spark_catalog", "org.apache.spark.sql.delta.catalog.DeltaCatalog")
+      .getOrCreate()
+    import spark.implicits._
+
+    val decoded = Seq(
+      (1, 10, "2026-12-14", "VYDAJ", "100.50", "900.00", "2026-12-14T08:00:00+00:00"),  // good
+      (2, 10, "2026-12-14", "XYZ", "5.00", "895.00", "2026-12-14T08:01:00+00:00")       // bad type
+    ).toDF("trans_id", "account_id", "date", "type", "amount", "balance", "created_at")
+    val accounts = Seq(10).toDF("account_id")
+    val checked = SilverTransactions.withReason(SilverTransactions.toSilver(decoded, "2026-12-14"), accounts)
+    val (passed, quarantined) = SilverTransactions.splitChecked(checked)
+    val dir = Files.createTempDirectory("silver")
+    val silverPath = dir.resolve("transactions").toString
+    val quarantinePath = dir.resolve("transactions_quarantine").toString
+
+    def runDay(): (Seq[Int], Seq[(Int, String)]) = {
+      SilverTransactions.mergeIntoSilver(passed, silverPath)
+      SilverTransactions.writeQuarantine(quarantined, quarantinePath, "2026-12-14")
+      val silverIds = spark.read.format("delta").load(silverPath).select("trans_id").as[Int].collect().toSeq
+      val held = spark.read.format("delta").load(quarantinePath)
+        .select("trans_id", "reason").as[(Int, String)].collect().toSeq
+      (silverIds, held)
+    }
+    val firstRun = runDay()
+    val secondRun = runDay()
+    // A later run of the day with no bad rows clears the day's quarantine.
+    SilverTransactions.writeQuarantine(quarantined.limit(0), quarantinePath, "2026-12-14")
+    val heldAfterFix = spark.read.format("delta").load(quarantinePath).count()
+    spark.stop()
+
+    assert(firstRun == (Seq(1), Seq((2, "unknown_type"))))
+    assert(secondRun == firstRun)
+    assert(heldAfterFix == 0)
+  }
 }

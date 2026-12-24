@@ -10,6 +10,9 @@ import org.apache.spark.sql.types.DecimalType
 
 object SilverTransactions {
   val TablePath = "s3a://lakehouse/silver/transactions"
+  val QuarantinePath = "s3a://lakehouse/silver/transactions_quarantine"
+  val AccountPath = "s3a://lakehouse/silver/account"
+  val KnownTypes = Seq("PRIJEM", "VYDAJ", "VYBER")
   // Decoded events -> one typed row per trans_id for one day (UTC).
   // Transactions never change, so any copy of a duplicate is as good as another.
   def toSilver(decoded: DataFrame, date: String): DataFrame =
@@ -26,7 +29,6 @@ object SilverTransactions {
       .withColumn("event_date", to_date(col("created_at")))
       .filter(col("event_date") === lit(date).cast("date"))
       .dropDuplicates("trans_id")
-  val KnownTypes = Seq("PRIJEM", "VYDAJ", "VYBER")
 
   // Adds `reason`: every rule the row fails, comma-separated, or "" when it passes.
   // concat_ws skips the nulls that `when` gives for the rules that pass.
@@ -43,6 +45,19 @@ object SilverTransactions {
         when(col("balance").isNull, "missing_balance")))
       .select((silver.columns :+ "reason").map(col).toSeq: _*)
   }
+
+  // Rows with an empty reason go to silver (without the column); the rest keep their reason.
+  def splitChecked(checked: DataFrame): (DataFrame, DataFrame) =
+    (checked.filter(col("reason") === "").drop("reason"), checked.filter(col("reason") =!= ""))
+
+  // Replaces the day's quarantine, so a re-run (for example after a late account arrived)
+  // leaves no stale rows. An empty day is written too, and clears the day.
+  def writeQuarantine(quarantined: DataFrame, path: String, date: String): Unit =
+    quarantined.write.format("delta")
+      .mode("overwrite")
+      .option("replaceWhere", s"event_date = '$date'")
+      .partitionBy("event_date")
+      .save(path)
 
   // Insert-only MERGE: a transaction already in silver is left alone, so a re-run adds nothing.
   // event_date in the condition lets Delta read only that day's partition.
@@ -71,7 +86,13 @@ object SilverTransactions {
     val bronze = spark.read.format("delta").load(BronzeIngest.TablePath)
       .filter(col("kafka_timestamp") >= lit(date).cast("timestamp"))
     val silver = toSilver(AccountSpend.decode(bronze, AccountSpend.fetchSchema()), date)
-    mergeIntoSilver(silver, TablePath)
+    val accounts = spark.read.format("delta").load(AccountPath)
+    // cache: the checked rows are used four times (merge, quarantine, two counts); decode bronze once.
+    val checked = withReason(silver, accounts).cache()
+    val (passed, quarantined) = splitChecked(checked)
+    mergeIntoSilver(passed, TablePath)
+    writeQuarantine(quarantined, QuarantinePath, date)
+    println(s"silver $date: ${passed.count()} passed, ${quarantined.count()} quarantined")
     spark.stop()
   }
 }
