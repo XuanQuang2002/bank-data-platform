@@ -4,3 +4,7 @@ pyspark==4.2.1
 pytest==9.2.0
 ruff==0.17.6
 testcontainers==4.15.0
+apache-airflow==3.4.1
+apache-airflow-providers-common-sql==3.2.0
+apache-airflow-providers-postgres==7.1.2
+apache-airflow-providers-standard==1.22.1

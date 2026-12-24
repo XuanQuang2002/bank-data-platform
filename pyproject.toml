@@ -1,5 +1,5 @@
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "src/dags"]
 
 [tool.ruff]
 src = ["src", "tests"]
