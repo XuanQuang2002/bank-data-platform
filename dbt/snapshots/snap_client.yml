@@ -1,0 +1,8 @@
+snapshots:
+  - name: snap_client
+    relation: source("silver", "client")
+    config:
+      unique_key: client_id
+      strategy: check
+      check_cols: all
+      file_format: delta

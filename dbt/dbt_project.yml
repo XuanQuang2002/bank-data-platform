@@ -8,6 +8,8 @@ models:
     +file_format: delta
     staging:
       +materialized: view
+    marts:
+      +materialized: table
 flags:
   # Do not send anonymous usage events to dbt Labs.
   send_anonymous_usage_stats: false
