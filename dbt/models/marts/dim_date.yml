@@ -1,0 +1,9 @@
+version: 2
+
+models:
+  - name: dim_date
+    columns:
+      - name: date_day
+        data_tests:
+          - unique
+          - not_null
