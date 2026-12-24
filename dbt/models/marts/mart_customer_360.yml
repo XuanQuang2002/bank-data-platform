@@ -1,0 +1,15 @@
+version: 2
+
+models:
+  - name: mart_customer_360
+    columns:
+      - name: client_id
+        data_tests:
+          - unique
+          - not_null
+      - name: customer_key
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref("dim_customer")
+                field: customer_key
