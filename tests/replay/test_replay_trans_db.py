@@ -1,3 +1,4 @@
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import psycopg
@@ -38,3 +39,22 @@ def test_replay_writes_one_contract_event_per_row(conn: psycopg.Connection) -> N
         "3.70",
         "703.70",
     )
+
+
+def test_backdated_replay_puts_one_row_on_each_day_before_today(
+    conn: psycopg.Connection,
+) -> None:
+    load_all(conn, FIXTURES)
+    conn.execute("truncate berka.outbox")
+
+    count = replay(conn, FIXTURES / "trans.asc", rate=1000, days=3, rows_per_day=1)
+
+    sql = """
+        select payload->>'date'
+        from berka.outbox
+        order by (payload->>'trans_id')::int
+    """
+    dates = [row[0] for row in conn.execute(sql).fetchall()]
+    today = datetime.now(UTC).date()
+    assert count == 3
+    assert dates == [str(today - timedelta(days=n)) for n in (3, 2, 1)]
