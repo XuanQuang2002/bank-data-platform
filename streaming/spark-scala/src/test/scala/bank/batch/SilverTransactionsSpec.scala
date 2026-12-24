@@ -58,4 +58,33 @@ class SilverTransactionsSpec extends AnyFunSuite {
     assert(firstRun.map(_.getAs[Int]("trans_id")) == Seq(1, 2))
     assert(secondRun == firstRun)
   }
+
+    test("withReason names every rule a row fails, and is empty for a good row") {
+    val spark = SparkSession.builder().master("local[1]").appName("test")
+      .config("spark.sql.session.timeZone", "UTC").getOrCreate()
+    import spark.implicits._
+
+    val decoded = Seq(
+      (1, 10, "2026-12-14", "VYDAJ", "100.50", "900.00", "2026-12-14T08:00:00+00:00"),  // good
+      (2, 99, "2026-12-14", "VYDAJ", "1.00", "899.00", "2026-12-14T08:01:00+00:00"),    // unknown account
+      (3, 10, "2026-12-14", "XYZ", "0.00", "899.00", "2026-12-14T08:02:00+00:00"),      // two rules
+      (4, 10, "2026-12-14", "PRIJEM", "abc", "899.00", "2026-12-14T08:03:00+00:00"),    // malformed amount
+      (5, 10, "2026-12-14", "PRIJEM", "5.00", null, "2026-12-14T08:04:00+00:00")        // no balance
+    ).toDF("trans_id", "account_id", "date", "type", "amount", "balance", "created_at")
+    val accounts = Seq(10).toDF("account_id")
+
+    val checked = SilverTransactions.withReason(SilverTransactions.toSilver(decoded, "2026-12-14"), accounts)
+    val reasons = checked.select("trans_id", "reason").as[(Int, String)].collect().toMap
+    val columns = checked.columns.toSeq
+    spark.stop()
+
+    assert(reasons == Map(
+      1 -> "",
+      2 -> "unknown_account",
+      3 -> "unknown_type, amount_not_positive",
+      4 -> "missing_amount",
+      5 -> "missing_balance"))
+    assert(columns == Seq("trans_id", "account_id", "date", "type", "amount", "balance",
+      "created_at", "event_date", "reason"))
+  }
 }

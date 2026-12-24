@@ -5,7 +5,8 @@ import java.time.LocalDate
 import bank.streaming.{AccountSpend, BronzeIngest}
 import io.delta.tables.DeltaTable
 import org.apache.spark.sql.{DataFrame, SparkSession}
-import org.apache.spark.sql.functions.{col, lit, to_date}
+import org.apache.spark.sql.functions.{broadcast, col, concat_ws, lit, to_date, when}
+import org.apache.spark.sql.types.DecimalType
 
 object SilverTransactions {
   val TablePath = "s3a://lakehouse/silver/transactions"
@@ -18,12 +19,30 @@ object SilverTransactions {
         col("account_id"),
         col("date").cast("date").as("date"),
         col("type"),
-        col("amount").cast("decimal(12,2)").as("amount"),
-        col("balance").cast("decimal(12,2)").as("balance"),
+        // try_cast: a malformed amount becomes null (and is quarantined) instead of failing the job.
+        col("amount").try_cast(DecimalType(12, 2)).as("amount"),
+        col("balance").try_cast(DecimalType(12, 2)).as("balance"),
         col("created_at").cast("timestamp").as("created_at"))
       .withColumn("event_date", to_date(col("created_at")))
       .filter(col("event_date") === lit(date).cast("date"))
       .dropDuplicates("trans_id")
+  val KnownTypes = Seq("PRIJEM", "VYDAJ", "VYBER")
+
+  // Adds `reason`: every rule the row fails, comma-separated, or "" when it passes.
+  // concat_ws skips the nulls that `when` gives for the rules that pass.
+  def withReason(silver: DataFrame, accounts: DataFrame): DataFrame = {
+    val known = accounts.select(col("account_id"), lit(true).as("known_account"))
+    silver
+      .join(broadcast(known), Seq("account_id"), "left")
+      .withColumn("reason", concat_ws(", ",
+        when(col("trans_id").isNull, "missing_trans_id"),
+        when(col("known_account").isNull, "unknown_account"),
+        when(col("type").isNull || !col("type").isin(KnownTypes: _*), "unknown_type"),
+        when(col("amount").isNull, "missing_amount"),
+        when(col("amount") <= 0, "amount_not_positive"),
+        when(col("balance").isNull, "missing_balance")))
+      .select((silver.columns :+ "reason").map(col).toSeq: _*)
+  }
 
   // Insert-only MERGE: a transaction already in silver is left alone, so a re-run adds nothing.
   // event_date in the condition lets Delta read only that day's partition.
@@ -40,7 +59,6 @@ object SilverTransactions {
       .whenNotMatched().insertAll()
       .execute()
   }
-  
   def main(args: Array[String]): Unit = {
     // LocalDate.parse fails fast on a bad date instead of silently matching nothing.
     val date = args match {
