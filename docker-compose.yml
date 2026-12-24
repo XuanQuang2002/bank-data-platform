@@ -214,6 +214,8 @@ services:
       - local[*]
       - --driver-memory
       - 1g
+      - --conf
+      - spark.databricks.delta.optimizeMetadataQuery.enabled=false
       - --class
       - org.apache.spark.sql.hive.thriftserver.HiveThriftServer2
       - spark-internal
