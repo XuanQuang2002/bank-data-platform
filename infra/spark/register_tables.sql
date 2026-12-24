@@ -10,6 +10,9 @@ using delta location 's3a://lakehouse/bronze/account_events';
 create table if not exists silver.transactions
 using delta location 's3a://lakehouse/silver/transactions';
 
+create table if not exists silver.transactions_quarantine
+using delta location 's3a://lakehouse/silver/transactions_quarantine';
+
 create table if not exists gold.daily_account_balance
 using delta location 's3a://lakehouse/gold/daily_account_balance';
 
