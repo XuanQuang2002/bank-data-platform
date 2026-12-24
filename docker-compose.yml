@@ -19,6 +19,36 @@ x-spark: &spark
     POSTGRES_DB: ${POSTGRES_DB:?set POSTGRES_DB in .env}
     LAKE_READER_PASSWORD: ${LAKE_READER_PASSWORD:?set LAKE_READER_PASSWORD in .env}
 
+x-airflow: &airflow
+  build:
+    context: .
+    dockerfile: Dockerfile.airflow
+  image: bank-data-platform-airflow
+  # The official image's user, in group 0 so it can use the Docker socket.
+  user: "50000:0"
+  environment:
+    AIRFLOW__CORE__EXECUTOR: LocalExecutor
+    AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD}@postgres:5432/airflow
+    # Shared by all Airflow containers: the triggerer must decrypt what the scheduler wrote.
+    AIRFLOW__CORE__FERNET_KEY: ${AIRFLOW_FERNET_KEY}
+    AIRFLOW__API_AUTH__JWT_SECRET: ${AIRFLOW_JWT_SECRET}
+    AIRFLOW__CORE__EXECUTION_API_SERVER_URL: http://airflow-apiserver:8080/execution/
+    AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+    # Local only: everyone who opens the UI is admin, no login.
+    AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_ALL_ADMINS: "true"
+    # The triggerer imports the deadline callback from the DAGs folder.
+    PYTHONPATH: /opt/airflow/dags
+    REPO_DIR: ${PWD}
+  volumes:
+    - ./src/dags:/opt/airflow/dags
+    - /var/run/docker.sock:/var/run/docker.sock
+    # Same absolute path as on the host, so `docker compose run` resolves the project's bind mounts.
+    - ${PWD}:${PWD}:ro
+  depends_on:
+    airflow-init:
+      condition: service_completed_successfully
+  restart: unless-stopped
+
 services:
   postgres:
     image: postgres:16
@@ -289,6 +319,32 @@ services:
       retries: 10
       start_period: 20s
     restart: unless-stopped
+
+  airflow-init:
+    <<: *airflow
+    command: ["db", "migrate"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  airflow-apiserver:
+    <<: *airflow
+    command: ["api-server"]
+    ports:
+      - "8080:8080"
+
+  airflow-scheduler:
+    <<: *airflow
+    command: ["scheduler"]
+
+  airflow-dag-processor:
+    <<: *airflow
+    command: ["dag-processor"]
+
+  airflow-triggerer:
+    <<: *airflow
+    command: ["triggerer"]
 volumes:
   postgres_data:
   kafka_data:
