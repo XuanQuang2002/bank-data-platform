@@ -226,6 +226,21 @@ services:
       seaweedfs:
         condition: service_healthy
 
+  dbt:
+    build:
+      context: .
+      dockerfile: Dockerfile.dbt
+    image: bank-data-platform-dbt
+    profiles: ["batch"]
+    environment:
+      DBT_HOST: spark-thrift
+      DBT_PROFILES_DIR: /dbt
+    volumes:
+      - ./dbt:/dbt
+    depends_on:
+      spark-thrift:
+        condition: service_healthy
+        
   spark-thrift:
     <<: *spark
     depends_on:

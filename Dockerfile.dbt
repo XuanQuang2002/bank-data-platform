@@ -1,0 +1,6 @@
+# dbt for the Airflow DAG: same pinned versions as the dev venv, talks to spark-thrift.
+FROM python:3.12-slim
+COPY dbt/requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
+WORKDIR /dbt
+ENTRYPOINT ["dbt"]
