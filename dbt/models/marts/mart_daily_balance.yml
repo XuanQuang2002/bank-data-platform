@@ -1,0 +1,23 @@
+version: 2
+
+models:
+  - name: mart_daily_balance
+    data_tests:
+      # One row per account and day.
+      - unique:
+          arguments:
+            column_name: "concat(account_id, '-', event_date)"
+    columns:
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_account")
+                field: account_id
+      - name: event_date
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref("dim_date")
+                field: date_day

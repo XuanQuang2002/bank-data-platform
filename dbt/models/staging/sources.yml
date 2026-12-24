@@ -11,3 +11,7 @@ sources:
       - name: district
       - name: card
       - name: loan
+  - name: gold
+    schema: gold
+    tables:
+      - name: daily_account_balance
