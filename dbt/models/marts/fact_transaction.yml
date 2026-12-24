@@ -1,0 +1,30 @@
+version: 2
+
+models:
+  - name: fact_transaction
+    columns:
+      - name: trans_id
+        data_tests:
+          - unique
+          - not_null
+      - name: account_id
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_account")
+                field: account_id
+      - name: customer_key
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_customer")
+                field: customer_key
+      - name: date
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref("dim_date")
+                field: date_day
