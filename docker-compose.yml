@@ -214,6 +214,8 @@ services:
       - local[*]
       - --driver-memory
       - 1g
+      # The Thrift Server turns on Spark's java8API; with it, Delta 4.4.1's metadata-only
+      # min/max on a date column fails with a ClassCastException (#39).
       - --conf
       - spark.databricks.delta.optimizeMetadataQuery.enabled=false
       - --class
