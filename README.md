@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 5 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, Spark Structured Streaming into a Delta lakehouse, and idempotent batch jobs from bronze to silver and gold, with tables registered in Hive Metastore). Updated weekly.
+**Status:** Phase 6 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, Spark Structured Streaming into a Delta lakehouse, idempotent batch jobs from bronze to silver and gold with tables in Hive Metastore, and a dbt star schema with SCD2 customers, an incremental fact and marts). Updated weekly.
 
 ## The story
 
@@ -29,7 +29,7 @@ flowchart LR
     spark --> lake[(SeaweedFS lakehouse<br/>bronze / silver / gold)]
     lake <--> batch[Spark batch<br/>silver + gold]
     hms[(Hive Metastore)] --- lake
-    lake -.-> dbt[dbt warehouse]
+    lake --> dbt[dbt warehouse<br/>star schema + marts]
     dbt -.-> serve[API + Grafana]
     airflow[Airflow] -.-> dbt
 ```
@@ -122,7 +122,7 @@ All of it is built and tested (Sprint 3).
 | CDC and messaging | Debezium, Kafka (KRaft), Schema Registry, Avro | ✅ In use   |
 | Processing        | Spark batch and Structured Streaming           | ✅ In use   |
 | Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | ✅ In use   |
-| Modeling          | dbt (star schema, SCD2, incremental models)    | Planned     |
+| Modeling          | dbt (star schema, SCD2, incremental models)    | ✅ In use   |
 | Orchestration     | Airflow                                        | Planned     |
 | Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
 | Platform (later)  | Kubernetes (kind), Helm, Terraform             | Planned     |
@@ -167,6 +167,17 @@ All of it is built and tested (Sprint 3).
   4.1.0 and survive a full restart. Spark's built-in Hive client failed against Hive 4, found in
   a prototype, so Spark loads the matching 4.1.0 client
   ([ADR 0012](docs/adr/0012-hive-metastore-4-1-with-matching-client.md)).
+- **Warehouse with history:** dbt on the Spark Thrift Server builds a star schema
+  (`fact_transaction`, `dim_customer`, `dim_account`, `dim_date`) and marts for daily balances and
+  Customer 360, with 53 nodes and tests passing. `dim_customer` is SCD2 through a dbt snapshot:
+  when a client moved district, the old version closed and a new one opened, and each
+  transaction keeps the version valid when it happened
+  ([ADR 0017](docs/adr/0017-scd2-customers-with-dbt-check-snapshot.md)). A second `dbt build`
+  changed 0 rows in all 7 tables ([ADR 0018](docs/adr/0018-incremental-fact-and-marts-on-gold.md)).
+- **A week of history through the real path:** a simulated clock (`--days 7`) put 2,000
+  transactions on each of 7 past days through the outbox, Debezium, Kafka and bronze; the fact
+  grew from 68,138 to 82,138 rows with an incremental MERGE
+  ([ADR 0019](docs/adr/0019-backdated-replay-with-a-simulated-clock.md)).
 - **CI on every push:** ruff lint and format, Scala tests with sbt, unit tests and integration tests against a throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
 - **Incidents caused on purpose and fixed:** a Debezium slot silently holding 208 MB of WAL
   while the outbox was quiet, reproduced, diagnosed from the logs and fixed with a
@@ -210,6 +221,9 @@ docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[
 docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/gold_daily_balance.py --date $(date -u +%F)
 docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/reference_tables.py
 docker compose run --rm spark-batch /opt/spark/bin/spark-sql --master 'local[*]' -e "$(cat infra/spark/register_tables.sql)"
+(cd dbt && dbt build)   # star schema and marts in the analytics schema
+# Optional, a week of history: replay over the 7 days before today, then silver and gold for each day
+PYTHONPATH=src python -m replay.replay_trans --days 7 --rows-per-day 2000
 curl localhost:8000/health
 pytest
 ```
@@ -222,7 +236,7 @@ pytest
 - [x] Phase 3: CDC with Debezium and Kafka
 - [x] Phase 4: Spark Structured Streaming with watermarks
 - [x] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
-- [ ] Phase 6: dbt warehouse (star schema, SCD2, marts)
+- [x] Phase 6: dbt warehouse (star schema, SCD2, marts)
 - [ ] Phase 7: Data quality and Airflow orchestration (one-command backfill)
 - [ ] Phase 8: Performance tuning on 50-100M rows
 - [ ] Phase 9: Kubernetes, Helm, Terraform, Grafana
