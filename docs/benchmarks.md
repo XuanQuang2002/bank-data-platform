@@ -108,3 +108,28 @@ Spark 4.2.1 in `local[*]` mode in one container, day 2026-12-14. Wall time is th
 The silver re-run reads more bronze than the first run, because bronze now also holds the
 next day's events and the job reads everything since `--date`. Gold reads only one silver
 partition (`event_date` filter), so its input stays 68,138 rows.
+
+
+## Backfill of one week (Issue #43)
+
+`airflow backfill create` for 2026-12-17 to 2026-12-23, one run at a time, 2,000 transactions
+per day. Each run is the whole DAG; every job starts its own container.
+
+| Backfill | Runs | Wall time | Per run |
+| -------- | ---- | --------- | ------- |
+| 1 (first) | 7 | 747 s (12.5 min) | 96-126 s |
+| 2 (re-run) | 7 | 733 s (12.2 min) | 92-112 s |
+
+Average task time in backfill 2:
+
+| Task | Average | Range |
+| ---- | ------- | ----- |
+| `wait_for_day` | 1 s | 0-3 s |
+| `gold` | 15 s | 13-17 s |
+| `reference_tables` | 21 s | 18-30 s |
+| `silver` | 22 s | 20-24 s |
+| `dbt_build` | 44 s | 35-69 s |
+
+dbt is the slowest task: it rebuilds all 53 nodes (models, the snapshot and tests) through the
+Thrift Server for each day. The data is small (2,000 rows a day), so fixed costs such as
+container and JVM start-up are likely most of each task's time; this was not measured.
