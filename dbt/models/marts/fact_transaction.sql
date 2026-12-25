@@ -18,7 +18,10 @@ with transactions as (
         created_at,
         event_date
     from {{ ref("stg_transactions") }}
-    {% if is_incremental() %}
+    {% if is_incremental() and env_var("RUN_DATE", "") %}
+    -- Airflow passes the day it is processing, so a backfilled day is merged again.
+    where event_date >= date '{{ env_var("RUN_DATE") }}'
+    {% elif is_incremental() %}
     -- Re-read the last loaded day, so rows that arrive late that day are merged, not missed.
     where event_date >= (select max(event_date) from {{ this }})
     {% endif %}

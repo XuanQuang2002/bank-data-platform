@@ -54,7 +54,7 @@ with DAG(
     )
     dbt_build = BashOperator(
         task_id="dbt_build",
-        bash_command='cd "$REPO_DIR" && docker compose run --rm dbt build',
+        bash_command='cd "$REPO_DIR" && docker compose run --rm -e RUN_DATE={{ ds }} dbt build',
     )
 
     wait_for_day >> reference_tables >> silver >> gold >> dbt_build
