@@ -5,7 +5,7 @@
 CDC, streaming and a lakehouse warehouse for a retail bank, built with Postgres, Kafka,
 Spark, dbt and Airflow.
 
-**Status:** Phase 6 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, Spark Structured Streaming into a Delta lakehouse, idempotent batch jobs from bronze to silver and gold with tables in Hive Metastore, and a dbt star schema with SCD2 customers, an incremental fact and marts). Updated weekly.
+**Status:** Phase 7 of 9 complete (core banking data, a transaction API, CDC to Kafka with a crash-safe consumer, Spark Structured Streaming into a Delta lakehouse, idempotent batch jobs from bronze to silver and gold with tables in Hive Metastore, a dbt star schema with SCD2 customers, an incremental fact and marts, quality checks with a quarantine table, and an Airflow DAG with a data sensor, retries, a deadline alert and one-command backfill). Updated weekly.
 
 ## The story
 
@@ -31,7 +31,8 @@ flowchart LR
     hms[(Hive Metastore)] --- lake
     lake --> dbt[dbt warehouse<br/>star schema + marts]
     dbt -.-> serve[API + Grafana]
-    airflow[Airflow] -.-> dbt
+    airflow[Airflow<br/>daily DAG + backfill] --> batch
+    airflow --> dbt
 ```
 
 Solid lines are built; dashed lines are planned.
@@ -123,7 +124,8 @@ All of it is built and tested (Sprint 3).
 | Processing        | Spark batch and Structured Streaming           | ✅ In use   |
 | Lakehouse         | SeaweedFS (S3), Delta Lake, Hive Metastore     | ✅ In use   |
 | Modeling          | dbt (star schema, SCD2, incremental models)    | ✅ In use   |
-| Orchestration     | Airflow                                        | Planned     |
+| Orchestration     | Airflow 3 (sensor, retries, deadline, backfill) | ✅ In use   |
+| Data quality      | Silver checks + quarantine table, dbt tests    | ✅ In use   |
 | Platform and CI   | Docker Compose, GitHub Actions                 | ✅ In use   |
 | Platform (later)  | Kubernetes (kind), Helm, Terraform             | Planned     |
 
@@ -178,6 +180,16 @@ All of it is built and tested (Sprint 3).
   transactions on each of 7 past days through the outbox, Debezium, Kafka and bronze; the fact
   grew from 68,138 to 82,138 rows with an incremental MERGE
   ([ADR 0019](docs/adr/0019-backdated-replay-with-a-simulated-clock.md)).
+- **Bad rows quarantined, not lost:** the silver job checks every row (known account, type,
+  positive amount) and writes failures with their reasons to `silver.transactions_quarantine`;
+  a late-arriving account heals on the next re-run of the day
+  ([ADR 0020](docs/adr/0020-silver-quality-checks-and-quarantine.md)).
+- **One-command backfill:** an Airflow DAG waits until the day has closed in the source, then
+  runs reference tables, silver, gold and dbt, with retries and a deadline alert. Backfilling a
+  week took 12.5 min; running it again changed 0 rows. A killed Spark job was retried and gave
+  identical output ([write-up](docs/backfill-test.md),
+  [ADR 0021](docs/adr/0021-airflow-daily-pipeline-with-compose-tasks.md),
+  [ADR 0022](docs/adr/0022-backfill-with-airflow-and-a-run-date-lookback.md)).
 - **CI on every push:** ruff lint and format, Scala tests with sbt, unit tests and integration tests against a throwaway Postgres and Kafka (Testcontainers) in GitHub Actions.
 - **Incidents caused on purpose and fixed:** a Debezium slot silently holding 208 MB of WAL
   while the outbox was quiet, reproduced, diagnosed from the logs and fixed with a
@@ -211,6 +223,9 @@ docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB
 docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"' < sql/schema_consumer.sql
 docker compose exec -T -e HIVE_DB_PASSWORD postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v hive_password="$HIVE_DB_PASSWORD"' < sql/schema_metastore.sql
 docker compose exec -T -e LAKE_READER_PASSWORD postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v lake_reader_password="$LAKE_READER_PASSWORD"' < sql/schema_lake_reader.sql
+docker compose exec -T -e AIRFLOW_DB_PASSWORD postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v airflow_password="$AIRFLOW_DB_PASSWORD"' < sql/schema_airflow.sql
+docker compose exec -T -e AIRFLOW_SENSOR_PASSWORD postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v airflow_sensor_password="$AIRFLOW_SENSOR_PASSWORD"' < sql/schema_airflow_sensor.sql
+docker compose up -d # again: Airflow starts once its database exists (UI on :8080)
 curl -X PUT -H "Content-Type: application/json" localhost:8083/connectors/outbox-connector/config -d @infra/debezium/outbox-connector.json
 docker compose exec seaweedfs sh -c 'echo "s3.bucket.create -name lakehouse" | weed shell'
 PYTHONPATH=src python -m replay.load_berka
@@ -222,8 +237,10 @@ docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[
 docker compose run --rm spark-batch /opt/spark/bin/spark-submit --master 'local[*]' --driver-memory 1g /opt/batch/reference_tables.py
 docker compose run --rm spark-batch /opt/spark/bin/spark-sql --master 'local[*]' -e "$(cat infra/spark/register_tables.sql)"
 (cd dbt && dbt build)   # star schema and marts in the analytics schema
-# Optional, a week of history: replay over the 7 days before today, then silver and gold for each day
+# Optional, a week of history: replay over the 7 days before today, then backfill those days with Airflow
 PYTHONPATH=src python -m replay.replay_trans --days 7 --rows-per-day 2000
+docker compose exec airflow-scheduler airflow dags unpause daily_pipeline
+docker compose exec airflow-scheduler airflow backfill create --dag-id daily_pipeline --from-date $(date -u -v-7d +%F) --to-date $(date -u -v-1d +%F) --reprocess-behavior completed --max-active-runs 1
 curl localhost:8000/health
 pytest
 ```
@@ -237,7 +254,7 @@ pytest
 - [x] Phase 4: Spark Structured Streaming with watermarks
 - [x] Phase 5: Lakehouse and batch ELT (bronze, silver, gold)
 - [x] Phase 6: dbt warehouse (star schema, SCD2, marts)
-- [ ] Phase 7: Data quality and Airflow orchestration (one-command backfill)
+- [x] Phase 7: Data quality and Airflow orchestration (one-command backfill)
 - [ ] Phase 8: Performance tuning on 50-100M rows
 - [ ] Phase 9: Kubernetes, Helm, Terraform, Grafana
 
