@@ -36,3 +36,6 @@ using delta location 's3a://lakehouse/silver/card';
 
 create table if not exists silver.loan
 using delta location 's3a://lakehouse/silver/loan';
+
+create table if not exists bronze.paysim
+using delta location 's3a://lakehouse/bronze/paysim';

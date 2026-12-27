@@ -133,3 +133,17 @@ Average task time in backfill 2:
 dbt is the slowest task: it rebuilds all 53 nodes (models, the snapshot and tests) through the
 Thrift Server for each day. The data is small (2,000 rows a day), so fixed costs such as
 container and JVM start-up are likely most of each task's time; this was not measured.
+
+## PaySim at 50M rows (Issue #45)
+
+`load_paysim.py --copies 8`: the Kaggle PaySim CSV (6,362,620 rows, 494 MB) read once and
+copied 8 times, each copy a later month with its own accounts and ids. One run with
+`spark-submit --master 'local[*]' --driver-memory 2g` on 8 cores.
+
+| Copies | Rows | Wall time | Files | Size on S3 |
+| ------ | ---- | --------- | ----- | ---------- |
+| 8 | 50,900,960 | 84 s | 8 | 967 MB (922 MiB) |
+
+The Delta table is about 4x smaller than 8 copies of the CSV (3.95 GB). There is one file
+per input split, and Spark makes about one split per core here, so the file count depends on
+the machine. The table is not partitioned; this is the baseline for #46 and #47.
