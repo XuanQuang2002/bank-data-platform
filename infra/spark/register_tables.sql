@@ -42,3 +42,6 @@ using delta location 's3a://lakehouse/bronze/paysim';
 
 create table if not exists silver.paysim_merchant
 using delta location 's3a://lakehouse/silver/paysim_merchant';
+
+create table if not exists gold.paysim_account_daily
+using delta location 's3a://lakehouse/gold/paysim_account_daily';

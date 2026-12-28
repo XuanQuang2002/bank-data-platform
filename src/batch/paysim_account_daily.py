@@ -1,9 +1,19 @@
+import json
+import time
+import urllib.request
+
 from pyspark.sql import DataFrame, SparkSession
 from pyspark.sql import functions as F
 
 PAYSIM_PATH = "s3a://lakehouse/bronze/paysim"
 MERCHANT_PATH = "s3a://lakehouse/silver/paysim_merchant"
 ACCOUNT_DAILY_PATH = "s3a://lakehouse/gold/paysim_account_daily"
+METRICS = [
+    "shuffleReadBytes",
+    "shuffleWriteBytes",
+    "memoryBytesSpilled",
+    "diskBytesSpilled",
+]
 
 
 def clean(transactions: DataFrame) -> DataFrame:
@@ -39,12 +49,27 @@ def aggregate(enriched: DataFrame) -> DataFrame:
     )
 
 
+def stage_metrics(spark: SparkSession) -> dict[str, int]:
+    """Sum shuffle and spill bytes over every stage of this run, read from the Spark UI."""
+    context = spark.sparkContext
+    url = f"{context.uiWebUrl}/api/v1/applications/{context.applicationId}/stages"
+    with urllib.request.urlopen(url) as response:
+        stages = json.load(response)
+    return {name: sum(stage.get(name, 0) for stage in stages) for name in METRICS}
+
+
 def main() -> None:
     spark = SparkSession.builder.appName("paysim_account_daily").getOrCreate()
+    start = time.monotonic()
     transactions = spark.read.format("delta").load(PAYSIM_PATH)
     merchants = spark.read.format("delta").load(MERCHANT_PATH)
     account_daily = aggregate(add_category(clean(transactions), merchants))
     account_daily.write.format("delta").mode("overwrite").save(ACCOUNT_DAILY_PATH)
+    seconds = time.monotonic() - start
+    sizes = ", ".join(
+        f"{name} {value / 1e9:.2f} GB" for name, value in stage_metrics(spark).items()
+    )
+    print(f"benchmark: {seconds:.1f} s, {sizes}")
     spark.stop()
 
 
