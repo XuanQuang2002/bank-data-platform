@@ -147,3 +147,24 @@ copied 8 times, each copy a later month with its own accounts and ids. One run w
 The Delta table is about 4x smaller than 8 copies of the CSV (3.95 GB). There is one file
 per input split, and Spark makes about one split per core here, so the file count depends on
 the machine. The table is not partitioned; this is the baseline for #46 and #47.
+
+## Baseline: PaySim account daily (Issue #46)
+
+`paysim_account_daily.py` reads `bronze.paysim` (50.9M rows), drops zero amounts, left-joins
+`silver.paysim_merchant` (17.2M merchants, 121 MB) and aggregates per account, day and
+category into `gold.paysim_account_daily` (50,899,869 rows, 25 files, 736 MB). Run with
+`spark-submit --master 'local[*]' --driver-memory 2g` on 8 cores, Spark 4.2 defaults (AQE on,
+200 shuffle partitions, 10 MB broadcast threshold). The job times itself from the first read to
+the Delta commit and sums shuffle and spill over all stages from the Spark REST API.
+
+| Run | Time | Shuffle read | Shuffle write | Memory spilled | Disk spilled |
+| --- | ---- | ------------ | ------------- | -------------- | ------------ |
+| 1 | 117.7 s | 3.88 GB | 3.88 GB | 20.93 GB | 5.08 GB |
+| 2 | 96.9 s | 3.88 GB | 3.88 GB | 20.68 GB | 5.08 GB |
+| 3 | 97.8 s | 3.88 GB | 3.88 GB | 20.88 GB | 5.13 GB |
+| **Median** | **97.8 s** | **3.88 GB** | **3.88 GB** | **20.88 GB** | **5.08 GB** |
+
+The job spills about 5x its shuffle size, so tasks run short of memory: this is the main target
+for #47. Run 1 was about 20 s slower than the others, likely because of cold caches; this was
+not measured. Every run writes the same rows, but the file size changes by about 0.01%,
+because row order inside a file is not fixed and compression depends on it.
