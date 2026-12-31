@@ -321,6 +321,7 @@ services:
       - -s3
       # Keep volume files small; the default is 30 GB each.
       - -master.volumeSizeLimitMB=1024
+      - -volume.max=20
     ports:
       - "8334:8333"
     environment:
