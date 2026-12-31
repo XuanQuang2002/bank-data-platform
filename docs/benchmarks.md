@@ -168,3 +168,39 @@ The job spills about 5x its shuffle size, so tasks run short of memory: this is 
 for #47. Run 1 was about 20 s slower than the others, likely because of cold caches; this was
 not measured. Every run writes the same rows, but the file size changes by about 0.01%,
 because row order inside a file is not fixed and compression depends on it.
+
+
+## Tuning experiments (Issue #47)
+
+One change at a time against the #46 baseline, 3 runs each, median shown. Same job, same
+command; each change is one `--conf`. Single runs vary from about 70 s to 118 s at 50M because
+Kafka, the streaming jobs and Airflow run alongside, so differences under about 5% are noise.
+
+### At 50.9M rows
+
+| Change | Median | vs baseline | Memory / disk spill | Files | Reason |
+| ------ | ------ | ----------- | ------------------- | ----- | ------ |
+| Baseline (AQE on, 64m advisory) | 97.8 s | | 20.88 / 5.08 GB | 25 | AQE merges the shuffle into 25 partitions of about 155 MB, which spill |
+| `advisoryPartitionSizeInBytes=16m` | 95.3 s | -2.6% | 0 / 0 GB | 100 | No spill, but spill on a local SSD was cheap; output 22% bigger |
+| `advisoryPartitionSizeInBytes=256m` | 110.4 s | +13% | 19.63 / 4.88 GB | 9 | Fewer, bigger tasks keep fewer of the 8 cores busy |
+| `adaptive.enabled=false` | 90.4 s | -7.6% | 0 / 0 GB | 200 | Fixed 200 small partitions: no spill, all cores busy |
+| `autoBroadcastJoinThreshold=256m` | fails | | | | OutOfMemoryError building the 17.2M-row hash table on a 2g driver |
+
+Compaction, on the 200-file output of the AQE-off run:
+
+| Layout | Read query median | Notes |
+| ------ | ----------------- | ----- |
+| 200 files of 4.5 MB | 11.5 s | `group by category` over the whole table, spark-sql `Time taken` |
+| After `OPTIMIZE`: 1 file of 900 MB | 8.5 s (-26%) | `OPTIMIZE` took 47 s; same rows, same size |
+
+### At 101.8M rows (16 copies), settings kept
+
+| Setting | Median | vs baseline | Memory / disk spill | Files |
+| ------- | ------ | ----------- | ------------------- | ----- |
+| Baseline (defaults) | 202.1 s | | 40.78 / 10.26 GB | 50 |
+| Kept: AQE on, `advisoryPartitionSizeInBytes=16m` | 173.0 s | -14.4% | 15.44 / 2.01 GB | 200 |
+| Then `OPTIMIZE` | about 70 s | | | 200 -> 2 |
+
+The gain from smaller partitions grows with the data: -2.6% at 50M, -14.4% at 100M, because
+spill grows faster than the input. The baseline takes 2.07x as long for 2x the rows; the kept
+setting 1.82x. The `OPTIMIZE` time is from the Delta commit times minus container start-up.
